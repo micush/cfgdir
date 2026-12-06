@@ -114,7 +114,7 @@ const BackupSettings = (() => {
         clear(body).append(...rows.map((r) => {
           const plat = h("select", { "aria-label": "Platform", disabled: ro() }, h("option", { value: "" }, "platform"), platforms.map((p) => h("option", { value: p, selected: p === r.platform }, p)));
           plat.addEventListener("change", () => { r.platform = plat.value; save(); });
-          const port = h("input", { type: "number", min: "1", max: "65535", step: "1", value: r.port ? String(r.port) : "", placeholder: "default", "aria-label": "Port", disabled: ro() });
+          const port = h("input", { type: "number", class: "narrow", min: "1", max: "65535", step: "1", value: r.port ? String(r.port) : "", placeholder: "default", "aria-label": "Port", disabled: ro() });
           port.addEventListener("change", () => { r.port = port.value ? Number(port.value) : 0; save(); });
           const ins = h("input", { type: "checkbox", checked: !!r.insecure, "aria-label": "Do not check the host key or certificate", title: "Do not check the host key or certificate", disabled: ro() });
           ins.addEventListener("change", () => { r.insecure = ins.checked; save(); });
@@ -126,7 +126,7 @@ const BackupSettings = (() => {
       draw();
       const add = h("button", { class: "btn small", type: "button", disabled: ro(), onclick: () => { rows.push({ name: "", platform: platforms[0] || "", address: "", credential: "" }); draw(); } }, "Add a device");
       return card("Devices added here",
-        rows.length || !ro() ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
+        rows.length || !ro() ? h("div", { class: "scroll" }, h("table", { class: "fstat bset-dev" },
           h("thead", {}, h("tr", {}, ["Name", "Platform", "Address", "Port", "Login", "No check", ""].map((x) => h("th", {}, x)))), body)) : null,
         credNames, h("div", { class: "toolbar" }, add, out));
     }

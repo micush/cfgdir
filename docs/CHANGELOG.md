@@ -1,5 +1,18 @@
 # Changelog
 
+## [v44] - 2026-12-06 — pictures from ConfigDirector itself
+
+- The four pictures in `snaps/` were made by FileDirector (its name is in the sidebar). They are replaced by pictures taken from a running cfgdir v44 with three FortiOS firewalls backed up twice: the Backups page, the right-click menu on two versions, Diff, Properties, Monitor ▸ Files and Monitor ▸ Backups, and the Settings ▸ Backups tabs Devices and Logins. `files.png` and `files-menu.png` are now `backups.png` and `backups-menu.png`. The README refers to them.
+- **Devices added here** (Settings ▸ Backups ▸ Devices): the table no longer cuts off the platform, address and login (columns have a minimum width). Found by looking at the page in a live daemon.
+
+### Verified
+- The pictures come from a real daemon (PAM sign-in, three devices added through the new tabs, the backups pulled by the daemon from three local fake FortiOS API servers, a second version made by changing two of the fake configs). Dark theme only.
+- The pages were driven with headless Chromium: no console errors.
+
+### Not verified
+- Light theme not photographed. The devices are fake (127.0.0.1 with different ports), the names are made up.
+- The rest of the README still describes the file-sync side of the program (folders, trash, the Files page); the page is called Backups in the GUI now. It was not rewritten.
+
 ## [v43] - 2026-12-06 — the Files page no longer lists the backups' `_cfgdir`
 
 - The Files page and its search no longer show `configs/_cfgdir` (the backups' settings, sealed logins and cached inventory), or `_cfgdir` when `configs` is a synced folder of its own. It is only hidden from listings: the file sync still carries it, a path typed by hand still works, and the Backups pages are unchanged.

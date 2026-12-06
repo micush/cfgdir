@@ -12,13 +12,19 @@
 - **MCP.** `backup_devices`, `backup_versions`, `backup_get`, `backup_diff` (secrets shown as `<hidden>`, except at privacy level `none`) and, with a read-write key, `backup_run`.
 - **Who can read.** Everyone who may sign in to the management GUI sees configurations whole, secrets included, and read-only accounts may read but not change anything. Give GUI access only to people who may see the network's secrets.
 
+Devices and logins are added in Configure ▸ Settings ▸ Backups (the tabs **Encryption**, **Devices** and **Logins**):
+
+![Settings, Backups, Devices](snaps/settings-devices.png)
+
+![Settings, Backups, Logins](snaps/settings-logins.png)
+
 Set up: add a synced folder with the id `configs` (Configure ▸ Folders, or `settings.files.folders` in the config file), then open Configure ▸ Settings ▸ Backups: add the logins and the devices, or point it at indir.
 
 ConfigDirector (`cfgdir`) keeps folders identical on several machines. You pick a folder on one node, give it a name, and every node that has a folder with that name ends up with the same files. Write to any node and the change shows up on the others, usually within about 40 seconds. There is no central copy. If a node is down, it only misses what changed while it was away, and it catches up when it returns.
 
 It is a single Go program that uses nothing outside the standard library. It shares its cluster, shared virtual IP (VIP), web GUI, MCP server and update machinery with its sibling programs flowdir and logdir.
 
-![The Files page](snaps/files.png)
+![The Backups page: the versions of one device](snaps/backups.png)
 
 ## What you get
 
@@ -39,7 +45,11 @@ It is a single Go program that uses nothing outside the standard library. It sha
 
 **A file manager in the browser.** The Files page has a folder tree and a list. There are no buttons: everything is in the right-click menu. Click selects, Ctrl+click and Shift+click select several, and the menu then acts on the whole selection. You can drop files and whole folders from your computer onto it to upload them, and download a folder or a selection as a zip. Copy, move and upload show progress in the footer, and a copy can be cancelled. An upload that is cut off carries on where it stopped.
 
-![The right-click menu on a file](snaps/files-menu.png)
+![The right-click menu on two selected versions](snaps/backups-menu.png)
+
+Select two versions and Diff shows what changed between them:
+
+![Diff of two versions](snaps/backups-diff.png)
 
 Properties gives a file and a folder the same facts. For a folder, the size is everything underneath it.
 
@@ -54,6 +64,10 @@ Properties gives a file and a folder the same facts. For a folder, the size is e
 **Monitoring.** Monitor ▸ Files lists every folder on every node, and shows how each node stands with each other node and which large files are being copied right now.
 
 ![Monitor, Files](snaps/monitor-files.png)
+
+Monitor ▸ Backups lists the devices with how many versions each has and when each was last backed up:
+
+![Monitor, Backups](snaps/monitor-backups.png)
 
 The pictures in this README come from the GUI running against made-up data, so the names and numbers in them are examples.
 

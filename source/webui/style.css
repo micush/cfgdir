@@ -1326,3 +1326,8 @@ svg.cv text.t2 { letter-spacing: .02em; }
 .bset .loginform .toolbar { margin: .25rem 0 0; }
 .bset .loginform textarea.pem { min-height: 6rem; width: 100%; }
 .bset .scroll + .toolbar, .bset datalist + .toolbar { margin-top: 1rem; }
+.bset table.bset-dev td { min-width: 6rem; }
+.bset table.bset-dev td.ctr { min-width: 0; }
+.bset table.bset-dev select { min-width: 6rem; }
+.bset table.bset-dev td:nth-child(1), .bset table.bset-dev td:nth-child(3) { min-width: 7.5rem; }
+.bset table.bset-dev td:nth-child(5) { min-width: 9.5rem; }
