@@ -1,0 +1,6 @@
+# /etc/pam.d/cfgdir — Debian / Ubuntu
+# Password check for the cfgdir web GUI. Group membership (default group "cfgdir")
+# is enforced by cfgdir itself; PAM only proves who the user is and that the
+# account is valid.
+@include common-auth
+@include common-account

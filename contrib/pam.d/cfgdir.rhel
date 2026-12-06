@@ -1,0 +1,7 @@
+#%PAM-1.0
+# /etc/pam.d/cfgdir — RHEL / Fedora / Rocky / Alma
+# Password check for the cfgdir web GUI. Group membership (default group "cfgdir")
+# is enforced by cfgdir itself; PAM only proves who the user is and that the
+# account is valid.
+auth       substack     system-auth
+account    include      system-auth

@@ -1,0 +1,276 @@
+# Changelog
+
+## [v43] - 2026-12-06 — the Files page no longer lists the backups' `_cfgdir`
+
+- The Files page and its search no longer show `configs/_cfgdir` (the backups' settings, sealed logins and cached inventory), or `_cfgdir` when `configs` is a synced folder of its own. It is only hidden from listings: the file sync still carries it, a path typed by hand still works, and the Backups pages are unchanged.
+
+### Added
+- `TestBackupInternalIsHidden`.
+
+### Verified
+- `gofmt -l`, `go vet`, `go build`, `go test -race -count=1 ./...`.
+
+### Not verified
+- Not looked at in the GUI against a live daemon; `List` itself has no test, only the helper that decides what is hidden.
+
+## [v42] - 2026-12-06 — README and QUICKSTART no longer describe the removed files site
+
+- README and QUICKSTART still described what v31 to v36 removed: the end-user files site, WebDAV, Files-only groups, the public download and upload links and the MCP tools `files_download_url` and `files_upload_url`. Those passages, table rows and tool rows are gone, "Who can read" is about the management GUI, the Backups set-up line says where backups are set up now (Configure ▸ Settings ▸ Backups), and the MCP notes name the backup tools instead of saying there are none.
+- No code changed. The four pictures in `snaps/` show the Files and Monitor pages and the right-click menu, none of the pages changed since v32, so they were kept; there is no picture of the Backups settings, and none was made.
+
+### Verified
+- A search of README and QUICKSTART for the removed terms finds nothing. The tool names in the README were compared with the MCP code.
+
+### Not verified
+- The pictures in `snaps/` were not compared with the running GUI.
+
+## [v41] - 2026-12-06 — Logins save themselves
+
+- **Settings ▸ Backups ▸ Logins** has no Save button any more, like the rest of the page: a login is written when you leave a field. A new login is written once it has a name and a user, password or key; an existing one on any change. The password and key boxes are emptied after a save (they are never shown again).
+
+### Verified
+- `node --check`; headless Chromium with a stubbed API: a name, user and password typed and left produced one login post with all three; no console errors.
+
+### Not verified
+- Not run against a live daemon. No Go code changed.
+
+## [v40] - 2026-12-06 — a tidier Logins form
+
+- **Settings ▸ Backups ▸ Logins**: the form sits under the list behind a divider, with Name, User and Password in one row, the key or token in a full-width box of four lines (it was a tall box in a narrow column) and Save login below. **Add a device** on the Devices tab has room above it. No behaviour changed.
+
+### Verified
+- `node --check`; the page in headless Chromium (stubbed API), Logins and Devices tabs, dark and light, no console errors.
+
+### Not verified
+- Not run against a live daemon. No Go code changed.
+
+## [v39] - 2026-12-06 — Settings ▸ Backups is split into tabs
+
+- **Configure ▸ Settings ▸ Backups** has three tabs, like the Settings page around it: **Encryption** (the passphrase), **Devices** (backups to keep, never back up, devices added here) and **Logins**. Nothing else changed; a passphrase change keeps you on the tab you are on.
+
+### Verified
+- `node --check` on the GUI scripts; the page driven in headless Chromium against a stubbed API (switch tabs, add a device, make a login): same posts as in v38, no console errors. `go test` for `internal/core` (help and hint tests) passes.
+
+### Not verified
+- Not run against a live daemon; the dark theme was not looked at. No Go code changed since v38.
+
+## [v38] - 2026-12-06 — Backups work without indir
+
+- **Backups no longer need indir.** The engine already backed up devices listed by hand, but nothing in the GUI could add one, so in practice the devices had to come from indir. **Configure ▸ Settings ▸ Backups** now has **Devices added here** (name, platform, address, port, login name, "No check") and **Logins** (name, user, password, SSH key or API token; a secret is never shown again and an empty box keeps what is stored). A device added there is backed up within a minute and then by the scheduled task. indir still works and can be mixed with them.
+- The server refuses a hand-added device with a duplicate name, a name starting with `_`, or a port outside 1 to 65535; the settings answer lists the platforms for the platform menu.
+- Help, README, QUICKSTART (whose backup section still described the removed files site) and the backup package's doc comment now say indir is optional.
+- Nothing about indir's own path (`backup_sync`, the inventory ask) changed; with no indir address set it is never contacted and no indir error is shown.
+
+### Added
+- `TestStandaloneWithoutIndir` (a round pulls a manual device, no inventory error, overview lists it); web test for the three refusals.
+
+### Verified
+- `gofmt -l .` clean; `go build`, `go vet ./...`, `go test -race -count=1 ./...` pass (with libpam0g-dev); `CGO_ENABLED=0 go vet` and `go test` pass; cross-builds linux/amd64, arm64, arm, 386, riscv64; `node --check` on all GUI scripts.
+- The new cards driven in headless Chromium against a stubbed API (add a device, choose a platform, make a login): the posted settings and login were as expected, no console errors, light theme looked at.
+
+### Not verified
+- Not run against a live daemon with a real device; the dark theme was rendered but not looked at.
+- The PAM login check and multi-node runs were not repeated: no auth, cluster or file-engine code changed.
+
+## [v37] - 2026-12-06 — the Files page works again after v36
+
+- v36 left one reference to the removed site setting in the file list's column heads, so the Files page stopped with "SITE is not defined". Removed it.
+
+## [v36] - 2026-12-06 — the end-user files site's code is gone
+
+- The code behind the removed end-user site is deleted: WebDAV, public download and upload links, the sign-in and session sharing meant for end users, `files.html`, and the MCP tools `files_download_url` and `files_upload_url`. The management GUI's Files page and Backups are unchanged.
+- The copy-a-tree helpers that the Files page and MCP still use were kept and renamed (`TreeTarget`, `CopyTree`, `TreeSize`).
+- The file tests that exercised the shared handlers (fetch from a URL, copy, move, duplicate, empty trash, size, resumable upload, read-only accounts, speed limits) now run against the management GUI. The tests of the removed site are gone.
+
+## [v35] - 2026-12-05 — v34 reads a configuration that still has the Files-only groups
+
+- v34 removed the settings but the configuration reader refuses keys it does not know, so a configuration that had `files_group` or `files_read_group` would not have loaded. It reads and drops them now.
+
+## [v34] - 2026-12-05 — "Files-only groups" and "Files-only read-only" are gone
+
+- **Configure ▸ Web GUI no longer has Files-only groups and Files-only read-only**: they were for the people who signed in to the end users' files site, which is not served any more (v31). Who may sign in is the Full-access groups and the Read-only groups. A configuration that still has `files_group` or `files_read_group` still loads (v34 as first built refused to start with them; v35 reads and drops them) and the two keys are not written the next time it is saved; the groups are no longer in what the cluster shares, nor in what is looked for in the directory. The help no longer speaks of the files site or WebDAV.
+
+## [v33] - 2026-12-05 — the Backups browser works the same whichever node the Node menu has picked
+
+- With another node picked in the Node menu, the file browser was read-only and showed that node's copy (and its trash). The folders are the same on every node, so it now ignores the Node menu: the page always works on the node you are signed in to, with the full menu (Upload, New, Rename, Delete, Backup, Diff). The trash is that node's. Only the speed test still goes to the node picked.
+
+## [v32] - 2026-12-05 — how many backups to keep
+
+- **Configure ▸ Settings ▸ Backups ▸ Devices ▸ Backups to keep**: the number of backups kept of each device (the newest). Empty keeps all, as before. The older ones are deleted when the next backup of the device is stored, not when the number is changed.
+
+## [v31] - 2026-12-05 — no files site: the management GUI is the only interface
+
+- **The gateway addresses (the VIPs, port `settings.mcp_port`) answer `/mcp` and nothing else.** The sign-in page and the Files/Backups pages that people could reach there are gone, and so is what that site served: the WebDAV share (`/dav`), the public download and upload links (`/dl`, `/up`) and the end users' sign-in. Everything is in the management GUI (Files, Monitor ▸ Backups), on the node's own address.
+- Not removed yet: the code of the files site and its settings (the files groups under Configure) are still in the program, unused. Say if they are to go.
+
+## [v30] - 2026-12-05 — Diff and reading do not depend on the folder's name
+
+- The file browser recognises a backup by its file name (`2026-12-05-163857.cfg`, or an older `1796511217-0b6114ea1bcc.cfg`) under a device's folder, wherever the folder is: Diff in the menu of two or more selected, and the readable text on opening, no longer need the folder to be called `configs`.
+
+## [v29] - 2026-12-05 — backups are named for their date and time, and open for reading
+
+- **A backup is named `2026-12-05-163857.cfg`**: the date and time (of the node's clock) it was first seen. Backups from earlier releases (named by seconds and a hash) are renamed, and written as plain text, the first time a node that can read them runs. Two in the same second, or a clock that went back, are put a second after the one before. The hash is no longer in the name; the pages still show it.
+- **Double-click on a backup shows it** (read-only, without Save): a configuration with a stray byte in it is no longer taken for a binary file and downloaded, and one up to 16 MB opens (other files: 1 MB as before).
+- The Diff of two or more selected backups names them by their date and time.
+
+## [v28] - 2026-12-05 — the configurations are stored as plain text
+
+- **A backup on disk is the configuration itself**: `configs/<device>/<time>-<hash>.cfg` is the text the device gave, so it can be read anywhere and copied back to the device. Only the logins (and the passphrase file) are sealed. Versions that an earlier release sealed are written as plain text the first time a node that can open them runs (or when the passphrase is changed); a file that cannot be opened is left as it is.
+- The passphrase now seals the device logins only; its texts say so. "Download as zip" gives the real configurations too.
+
+## [v27] - 2026-12-05 — the configurations can be read, and compared from the file browser
+
+- **A backup opens as text.** In the Backups tree, opening a file under `configs/<device>/` (or downloading it) gives the configuration itself, not the sealed file on disk. "Download as zip" of a folder still gives the sealed files.
+- **Diff.** Select two to twelve configurations (Ctrl or Shift click), of one device or of several, and right-click ▸ **Diff**. They are compared two by two, by device and oldest first, with the same options as Monitor ▸ Backups (hide time stamps and counters, lines of context, unified or side by side). New call: `POST /api/backups/diffs`.
+
+## [v26] - 2026-12-05 — the passphrase can be read
+
+- The passphrase is kept, sealed under the cluster secret, in `configs/_cfgdir/pass.enc`, and Configure ▸ Settings ▸ Backups shows it in its box (behind the eye) every time, also after a reload. Edit the box to change it. A passphrase set before this version is kept the next time a node is given it. It is only as secret as the cluster secret: whoever has that and the folder can read it. If it was changed on another node, the old one is not shown.
+
+## [v25] - 2026-12-05 — the passphrase stays in its box, and every box has the eye
+
+- Configure ▸ Settings ▸ Backups: a passphrase set on the page stays in the box (one box, "Passphrase"; the eye shows it; edit it to change it) for as long as the page is open, instead of being emptied. The server still keeps it nowhere, so after a reload the three boxes (Current, New, Again) are back.
+- The "Current passphrase" box has the eye too (it was left out as if it were the sign-in box).
+
+## [v24] - 2026-12-05 — v23 with the passphrase test brought up to date
+
+- No change in behavior: the web test that expected a short passphrase to be refused now checks that an empty one is.
+
+## [v23] - 2026-12-05 — "Backup" in the folder menu of the Backups tree
+
+- Right-click on `configs` or on a device's folder in the tree: **Backup** backs up every device, or that one, now (the same as "Back up now" on Monitor ▸ Backups). A failure is shown in a dialog; the tree reloads when it is done. It is not there on a read-only site or on `_cfgdir`.
+
+## [v22] - 2026-12-05 — no Save buttons on the backup settings; the schedule is a scheduled task
+
+- **Configure ▸ Settings ▸ Backups has no Set or Save button any more.** The passphrase is set when it has been typed twice (to change one, with the current one too), and "Never back up" is written when you leave it.
+- **A passphrase can be one character or longer** (it was 12). An empty one, or one that starts or ends with a space, is still refused.
+- **The schedule is a task of Operate ▸ Scheduler, "Back up the devices"** (action `backup_devices`), every night between 02:00 and 03:00 UTC, each node at a time of its own, doing the devices it pulls. A configuration gets the task once; one that is deleted stays deleted. "Every (hours)" is gone from the Backups settings: change the times of the task, or add more tasks. The result of each run is in the task's history. A device that is new (indir has just sent it) is still backed up at once, and one that failed is tried again after an hour.
+
+## [v21] - 2026-12-05 — the devices' directories are under configs
+
+- **The backups are in the `configs` directory of the root folder**: `/configs/<device>/<version>.cfg`, with the control files in `/configs/_cfgdir`. The tree of the Backups page shows `configs` and nothing else beside it (v18 to v20 had put the devices and `_cfgdir` straight under `/`).
+- The directories those releases made in `/` (a device's, and `_cfgdir`) are moved into `configs` the first time a node starts. Only directories that hold a version or a status are moved, and nothing is moved over something that is already there.
+
+## [v20] - 2026-12-05 — Monitor ▸ Files: the ring no longer sweeps again at every refresh
+
+- The ring and the tiles at the top of Monitor ▸ Files were drawn again at every refresh (every 5 seconds), so the ring emptied and filled again each time. They are now drawn again only when a number in them changed.
+
+## [v19] - 2026-12-05 — the devices come from indir, with nothing to set up here
+
+- **Add this ConfigDirector to indir and tag devices `backup` there: that is all.** indir (v191) sends the devices and the logins they use (the new MCP tool `backup_sync`, which needs a read-write key), and they are backed up on the schedule. The list replaces the one sent before; the logins are kept sealed with the backups under their names. A device whose platform has no backup, or with a name that is not a folder name, is left out and indir is told which.
+- **Configure ▸ Settings ▸ Backups has two cards**: Encryption and Schedule. The indir address, the MCP key for indir, the tag, the logins and the devices to add by hand are gone from the page (asking indir for them from here still works if an installation had it set).
+- The empty Backups page says "No devices yet." until indir has sent them.
+
+## [v18] - 2026-12-05 — Backups is the file browser again, laid out by device
+
+- **The first entry of the menu, "Backups", is the file browser** (it was, until v9). Its tree is the root folder `/`, with one directory for each device and one file for each version in it (`<unix time>-<hash>.cfg`, sealed), and nothing else in the way.
+- **The backups are kept straight in the root folder** now, no longer in `devices/` inside a `configs` directory of it: `/<device>/<version>.cfg`. The control files (`_cfgdir/`: settings, logins, key) stay in the folder, and a name that starts with `.` or `_` is not a device. A backup folder that an earlier release made (a synced folder named `configs`, with `devices/` in it) is not read any more; nothing was moved. There were no releases that had kept real backups in it.
+- **The page with the devices, the versions and the compare is Monitor ▸ Backups** (as in v8). The file browser is gone from Operate.
+
+## [v17] - 2026-12-05 — the backup settings are under Configure ▸ Settings ▸ Backups
+
+- **The backup settings moved from the dialog on the Backups page to Configure ▸ Settings ▸ Backups**, and are four cards instead of one long dialog: **Encryption** (the passphrase), **Devices and schedule** (indir, tag, hours, devices left out), **Logins** (a table, with Change and Remove) and **Other devices** (those indir does not list, in a table). The gear on the Backups page is gone; that page has only **Back up all now**.
+- A read-only account sees the settings but cannot change them. The help "?" has a page for the tab.
+
+## [v16] - 2026-12-05 — every page is 1500 px wide
+
+- The pages, the top bar and the notices above them are all at most 1500 px wide (they were 1150, and wider for a few pages), the width the Dashboard and Devices have in InsightDirector.
+
+## [v15] - 2026-12-05 — the "?" is in the top bar
+
+- The help "?" no longer floats over the top right corner of the page (where it sat on the first card's header). It is the last item of the top bar, in the same row as the Node picker, which is there on every page; with one node the bar holds the "?" alone.
+
+## [v14] - 2026-12-05 — "No devices yet."
+
+- The empty Backups page says just "No devices yet."
+
+## [v13] - 2026-12-05 — no second settings button
+
+- The empty Backups page no longer has an **Open settings** button next to the gear; it says to use the gear.
+
+## [v12] - 2026-12-05 — a cleaner Backups header
+
+- The header of the Backups page is one row: the title, the filter, **Back up all now** and a **gear** for the settings (they had wrapped onto two rows with a full-width Settings button).
+- With no device yet, the page says so in the middle with one button, **Open settings**.
+
+## [v11] - 2026-12-05 — the Backups page no longer stays on "Loading…"
+
+- With no device added yet, the server answered the page's first call with `"devices": null` and the page stopped on an error it did not show, so it said "Loading…" for ever. The server now sends an empty list and the page copes with a missing one; it says "No devices yet. Open Settings to point at indir, or add a device by hand." The files site's Backups tab had the same fault.
+- A test calls the management GUI's `/api/backups/overview` with the default root folder.
+
+## [v10] - 2026-12-05 — the file browser's card says "Backups"
+
+- The card of the file browser (Operate ▸ Files) is titled "Backups" in the management GUI, as the folders in it hold the backups. The files site keeps "Files".
+
+## [v9] - 2026-12-05 — Backups is the first entry of the menu
+
+- **The first entry of the menu is "Backups" and opens the backups page**, which is also the page a signed-in browser lands on. Monitor ▸ Backups (v8) is gone as it would be the same page twice.
+- **The file browser is Operate ▸ Files.** Monitor ▸ Files (the folders' sync status) is unchanged. A bookmark to `#files` still opens the file browser.
+
+## [v8] - 2026-12-05 — Monitor ▸ Backups
+
+- **The backups page is on the management GUI's Monitor menu, first in the list.** It is the page the files site has as its Backups tab (devices, their versions, compare, back up now, the settings and the passphrase), served to the management GUI's own sessions; a read-only account can look but not change, as everywhere. Every node keeps the same backups, so the node picked in the top bar makes no difference to it.
+- The top entry of the menu is "Files" again (the file browser); v7 had renamed it to "Backups".
+
+## [v7] - 2026-12-05 — a default folder, and "Files" is "Backups"
+
+- **A new installation has one folder, named `/`, kept at `/var/lib/cfgdir/folders/root`** (made if missing). It is there when the configuration has no `files` setting at all; deleting the last folder leaves the setting empty and it does not come back.
+- **The backups are kept in the `configs` directory of that root folder.** An installation that already has a synced folder named `configs` keeps using it, so nothing moves.
+- **The top entry of the menu, and the title of its page, say "Backups"** instead of "Files" (the files site keeps its two tabs, Files and Backups). Monitor ▸ Files, which is about the folders' sync, keeps its name.
+- Needs a restart to take effect on an existing installation, and only gives the folder to one that has no `files` setting yet: one that already has folders is left as it is. One without folders gets `/` the next time its configuration is read.
+
+## [v6] - 2026-12-05 — Monitor ▸ Files no longer shows the word "null"
+
+- With no folder set up, the top of Monitor ▸ Files showed the text "null" above the Files card. The page now draws nothing there until a folder exists.
+
+## [v5] - 2026-12-05 — Backups of PAN-OS and BIG-IP
+
+- **PAN-OS firewalls are backed up** through the XML API: the running configuration, as Export named configuration snapshot saves it, over HTTPS (port 443, or the device's port). The login's token is the API key and is sent in the `X-PAN-KEY` header, never in a URL. With no token but a user name and a password, a key is asked for at each run (a POST: the password is in the body, never in a URL) and used for that run only. An error answer (`<response status="error">`) or a login page is refused, never stored as a configuration.
+- **BIG-IP is backed up** over SSH with `tmsh -q show running-config` (the whole configuration in tmsh's text). A login whose shell is tmsh does not know the word `tmsh`, so when the first form is refused the command alone is tried. Both only read.
+- The masking for MCP knows the secrets of both: PAN-OS's `phash`, `password`, `key`, `pre-shared-key` and the like (the text of the element is hidden, the tag stays) and BIG-IP's `encrypted-password` and `passphrase`.
+- indir's platform ids `panos` and `bigip` are now picked up by the `backup` tag, and the Backups page lists them.
+- Tested against a fake PAN-OS API and a fake SSH; not tried on a real firewall or BIG-IP. Not read: Panorama (its own configuration and the templates it pushes), and BIG-IP's UCS archive (certificates and keys files; `tmsh show running-config` has the objects, not the files they point to).
+
+## [v4] - 2026-12-04 — upgrades no longer need a reboot when the Go toolchain gets killed
+
+- A node could fail an update with "go build failed: signal: terminated" a few seconds into the build (seen with the snap-packaged Go) and keep failing until rebooted. The updater now retries the build up to 3 times when the toolchain dies from a signal; real compile errors and the timeout still fail at once.
+- The build runs in its own process group, and a non-snap Go is preferred over /snap/bin/go. The failure message names the Go binary used.
+
+## [v3] - 2026-12-02 — Topology: Paste anycast on a gateway
+
+Right-click an anycast address ▸ Copy ▸ Anycast address / All anycast addresses, then right-click another gateway ▸ *Paste* ▸ the same two choices. The paste was written but the gateway's menu did not list it.
+
+## [v2] - 2026-12-02 — The dashboard look on every page (as in indir v57)
+
+### Changed
+- The page kit and styles of indir (`webui/app/kit.js`, the Dashboard CSS: cards with an accent line, tiles, the ring) are in cfgdir. Cards, `.stat` and `.qtile` are restyled everywhere, so the Configure forms, Monitor ▸ Node and MCP usage pick them up.
+- Hero ring and/or tiles on: Monitor ▸ Files (folders in step, nodes, files, conflicts, problems), Alerts, Gateways, Cluster (Monitor and Operate), Anycast (Monitor and Operate), Log, Capture, Operate ▸ Node, Scheduler, History, Upgrade, Users and Certificate.
+- The rings are built with their final value and sweep in with a CSS animation made only when the ring is made, so a poll no longer empties and redraws them (indir v61).
+- The topology map has indir's finished look (backdrop, glow by status, rounded squares, pill legend), with the same layout.
+
+### Verified
+- `node --check` on every script, `gofmt`, `go vet`, `go test .` (CGO_ENABLED=0), and headless-Chrome screenshots of Cluster, Gateways, Scheduler, History, Upgrade and Monitor ▸ Files.
+
+### Not verified
+- The Topology map, Backups, Files and the other ported pages in a browser; a real cfgdir.
+- indir-only parts were not ported: the recheck menu entry and the combined search and filter box (cfgdir has no device poller or global search).
+
+## [v1] - 2026-12-01 — ConfigDirector: forked from filedir, with network configuration backup
+
+Forked from filedir v126. Names were changed from filedir to cfgdir, so a cfgdir node shares no state directory, service, cookie or update channel with a filedir one.
+
+### Added
+- **Backups** (`internal/backup`, the Backups page of the files site, `/api/backups/*`). Devices come from indir (`nms_inventory`, devices tagged `backup`, or all with a collector) and from a list kept here; each is pulled by one node (rendezvous hashing over the nodes that are up) and a version is stored, unfiltered and sealed (AES-256-GCM), only when the text differs from the newest.
+- Collectors: SSH (`show running-config`; Junos `show configuration`) for iosxe, ios, nxos, eos, aoscx, junos, and the FortiOS full backup API (scope global). A login is kept under the name indir shows for the device.
+- The Backups page: devices, versions, compare two to twelve versions (unified or side by side, context lines, time stamps and counters hidden or shown), view and download a version, run now, settings and logins.
+- **A passphrase you control** (Backups ▸ Settings ▸ Encryption). The key for the sealed backups and logins comes from it (PBKDF2-SHA256, 600,000 rounds); the folder holds a salt and a check value only. Setting or changing it seals everything again (the new key file is written first, the old key stays a fallback, so an interrupted change loses nothing). Each node is given it once and keeps the derived key in its own state directory; a node without it is locked and the Backups page asks for it. Without a passphrase the key still comes from the cluster secret.
+- MCP tools `backup_devices`, `backup_versions`, `backup_get`, `backup_diff` (secrets hidden, except for a key or source at privacy level `none`: none means none), `backup_run` (read-write keys).
+
+### Changed
+- Product, binary, service, state directory, config file and cookie names: filedir → cfgdir.
+- Ports are 11111 (GUI), 11112 (cluster) and 11113 (file transfer); gateway ids start at 58.
+
+### Verified
+- `gofmt`, `go vet ./...` and `go test ./...` with CGO_ENABLED=0: the new tests (diff against a rebuild from the script, sealing, change-only storage, a failed pull never replacing a version, ownership stability, indir inventory parsing, the web API end to end, secrets masked in MCP, the passphrase set, unlock, change and an interrupted re-seal) pass.
+### Not verified
+- Against a real device: no SSH or FortiOS call was made from here (the tests use a fake collector). The page was not opened in a browser here. `go build` with cgo (PAM headers are not installable in the build sandbox), the cross-compiles and `go test -race` were not run. `TestUpdateBuildApplyAndRollbackGuard` fails here only because it builds with cgo.

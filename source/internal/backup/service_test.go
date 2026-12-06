@@ -1,0 +1,222 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testService(t *testing.T, self string, alive []string) (*Service, string) {
+	root := t.TempDir()
+	s := NewService(Env{Root: func() string { return root }, Secret: func() []byte { return []byte("s3cret") },
+		Self: func() string { return self }, Alive: func() []string { return alive }})
+	return s, root
+}
+
+func fake(out map[string]string) *Collector {
+	c := NewCollector("")
+	c.SSH = func(ctx context.Context, t SSHTarget, cmd string) (string, string, error) {
+		if v, ok := out[t.Host]; ok {
+			if strings.HasPrefix(v, "ERR:") {
+				return "", "Permission denied", errors.New("exit 255")
+			}
+			return v, "", nil
+		}
+		return "", "no route", errors.New("exit 255")
+	}
+	return c
+}
+
+const cfgA = "Building configuration...\n! Last configuration change at 10:00\nhostname sw1\ninterface Gi1/0/1\n description uplink\n!\nend\n"
+
+func TestRunStoresOnlyChanges(t *testing.T) {
+	s, root := testService(t, "n1", []string{"n1"})
+	out := map[string]string{"sw1.example": cfgA}
+	s.SetCollector(fake(out))
+	st, _ := s.Store()
+	st.SaveCreds(map[string]Cred{"la": {Username: "admin", Password: "pw"}})
+	d := Device{Name: "sw1", Platform: "iosxe", Address: "sw1.example", Credential: "la"}
+	r := s.Run(context.Background(), st, d)
+	if !r.OK || !r.Changed {
+		t.Fatalf("first run: %+v", r)
+	}
+	if r = s.Run(context.Background(), st, d); !r.OK || r.Changed {
+		t.Fatalf("same text must not make a version: %+v", r)
+	}
+	out["sw1.example"] = strings.Replace(cfgA, "uplink", "core uplink", 1)
+	if r = s.Run(context.Background(), st, d); !r.Changed {
+		t.Fatalf("a change must: %+v", r)
+	}
+	vs, _ := st.Versions("sw1")
+	if len(vs) != 2 {
+		t.Fatalf("versions %v", vs)
+	}
+	// the files on disk are the configuration itself, to be copied back to a device
+	b, _ := os.ReadFile(filepath.Join(root, "sw1", vs[0].ID+".cfg"))
+	if string(b) != cfgA {
+		t.Fatal("not stored as plain text")
+	}
+	p, err := st.Read("sw1", vs[0].ID)
+	if err != nil || string(p) != cfgA {
+		t.Fatalf("read back: %v", err)
+	}
+	// raw is kept whole, the view hides the stamp
+	if !strings.Contains(string(p), "Last configuration change") {
+		t.Fatal("unfiltered storage lost a line")
+	}
+	if st := st.GetStatus("sw1"); !st.OK || st.Node != "n1" {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+func TestRunFailureKeepsHistory(t *testing.T) {
+	s, _ := testService(t, "n1", nil)
+	s.SetCollector(fake(map[string]string{"a": cfgA, "b": "% Invalid input detected at '^' marker.\n% more words to pad out the length of it"}))
+	st, _ := s.Store()
+	st.SaveCreds(map[string]Cred{"la": {Username: "admin", Password: "pw"}})
+	s.Run(context.Background(), st, Device{Name: "a", Platform: "iosxe", Address: "a", Credential: "la"})
+	r := s.Run(context.Background(), st, Device{Name: "b", Platform: "iosxe", Address: "b", Credential: "la"})
+	if r.OK || r.Err == "" {
+		t.Fatalf("an error text must not be stored as a configuration: %+v", r)
+	}
+	if vs, _ := st.Versions("b"); len(vs) != 0 {
+		t.Fatal("a version was written for an error")
+	}
+	if stt := st.GetStatus("b"); stt.OK || stt.Err == "" {
+		t.Fatalf("%+v", stt)
+	}
+	r = s.Run(context.Background(), st, Device{Name: "c", Platform: "iosxe", Address: "c", Credential: "nope"})
+	if r.OK || !strings.Contains(r.Err, "no login") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestOwnerStable(t *testing.T) {
+	nodes := []string{"a", "b", "c"}
+	count := map[string]int{}
+	for i := 0; i < 300; i++ {
+		count[Owner(nodes, "dev"+string(rune(i)))]++
+	}
+	for _, n := range nodes {
+		if count[n] < 50 {
+			t.Fatalf("uneven: %v", count)
+		}
+	}
+	// only the devices of a node that goes down move
+	moved := 0
+	for i := 0; i < 300; i++ {
+		k := "dev" + string(rune(i))
+		before, after := Owner(nodes, k), Owner([]string{"a", "b"}, k)
+		if before != "c" && before != after {
+			moved++
+		}
+	}
+	if moved != 0 {
+		t.Fatalf("%d devices moved without need", moved)
+	}
+}
+
+func TestSelectAndParse(t *testing.T) {
+	raw := `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"answer\":{\"devices\":[` +
+		`{\"address\":\"switch1.cush.local\",\"credential\":\"la\",\"name\":\"switch1\",\"platform\":\"iosxe\",\"tags\":[\"switch\",\"backup\"]},` +
+		`{\"address\":\"fw1.cush.local\",\"credential\":\"fw1\",\"name\":\"fw1\",\"platform\":\"fortios\",\"port\":8443,\"tags\":[\"backup\"]},` +
+		`{\"address\":\"pve10\",\"credential\":\"pve10\",\"name\":\"pve10\",\"platform\":\"linux\",\"tags\":[\"backup\"]},` +
+		`{\"address\":\"x\",\"name\":\"untagged\",\"platform\":\"iosxe\"},` +
+		`{\"address\":\"sw\",\"name\":\"my switch\",\"platform\":\"nxos\",\"tags\":[\"backup\"]},` +
+		`{\"address\":\"sw2\",\"name\":\"my_switch\",\"platform\":\"nxos\",\"tags\":[\"backup\"]}]}}"}]}}`
+	in, err := parseInventory([]byte(raw))
+	if err != nil || len(in) != 6 {
+		t.Fatalf("%v %d", err, len(in))
+	}
+	got := Select(Settings{}, in)
+	names := []string{}
+	for _, d := range got {
+		names = append(names, d.Name)
+	}
+	if strings.Join(names, ",") != "switch1,fw1,my_switch,my_switch-2" { // linux has no collector, untagged is not selected
+		t.Fatalf("%v", names)
+	}
+	if got[1].Port != 8443 || got[0].Credential != "la" {
+		t.Fatalf("%+v", got)
+	}
+	if n := len(Select(Settings{All: true}, in)); n != 5 {
+		t.Fatalf("all: %d", n)
+	}
+	if n := len(Select(Settings{Exclude: []string{"fw1"}, Manual: []Device{{Name: "m", Platform: "eos", Address: "m"}}}, in)); n != 4 {
+		t.Fatalf("exclude and manual: %d", n)
+	}
+}
+
+func TestTickOnlyMine(t *testing.T) {
+	s, _ := testService(t, "n1", []string{"n1", "n2"})
+	st, _ := s.Store()
+	var devs []Device
+	out := map[string]string{}
+	for _, n := range []string{"d1", "d2", "d3", "d4", "d5", "d6"} {
+		devs = append(devs, Device{Name: n, Platform: "eos", Address: n, Credential: "la", Source: "indir"})
+		out[n] = cfgA + n
+	}
+	st.SaveInventory(devs)
+	st.SaveCreds(map[string]Cred{"la": {Username: "u", Password: "p"}})
+	s.SetCollector(fake(out))
+	s.Tick(context.Background())
+	mine := 0
+	for _, d := range devs {
+		vs, _ := st.Versions(d.Name)
+		if Owner([]string{"n1", "n2"}, d.Name) == "n1" {
+			mine++
+			if len(vs) != 1 {
+				t.Fatalf("%s is mine and was not pulled", d.Name)
+			}
+		} else if len(vs) != 0 {
+			t.Fatalf("%s is not mine and was pulled", d.Name)
+		}
+	}
+	if mine == 0 || mine == 6 {
+		t.Skip("all six fell on one node; the rest is covered above")
+	}
+	// not due again at once
+	s.SetCollector(fake(map[string]string{}))
+	s.Tick(context.Background())
+	ov, err := s.Overview()
+	if err != nil || len(ov) != 6 {
+		t.Fatalf("%v %d", err, len(ov))
+	}
+	_ = time.Now
+}
+
+func TestNoFolder(t *testing.T) {
+	s := NewService(Env{Root: func() string { return "" }, Secret: func() []byte { return []byte("x") }, Self: func() string { return "n" }, Alive: func() []string { return nil }})
+	if _, err := s.Overview(); !errors.Is(err, ErrNoFolder) {
+		t.Fatal(err)
+	}
+}
+
+// Without indir (no indir_url, no inventory) the devices are the manual ones, and a round pulls them.
+func TestStandaloneWithoutIndir(t *testing.T) {
+	s, _ := testService(t, "n1", []string{"n1"})
+	s.SetCollector(fake(map[string]string{"sw1.example": cfgA}))
+	st, _ := s.Store()
+	st.SaveCreds(map[string]Cred{"la": {Username: "admin", Password: "pw"}})
+	if err := st.SaveSettings(Settings{Manual: []Device{{Name: "sw1", Platform: "iosxe", Address: "sw1.example", Credential: "la"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.Devices(); len(d) != 1 || d[0].Name != "sw1" || d[0].Source != "manual" {
+		t.Fatalf("devices: %+v", d)
+	}
+	s.Tick(context.Background())
+	if vs, _ := st.Versions("sw1"); len(vs) != 1 {
+		t.Fatalf("versions: %v", vs)
+	}
+	if e := s.InventoryError(); e != "" {
+		t.Fatalf("no indir, no inventory error: %q", e)
+	}
+	ov, err := s.Overview()
+	if err != nil || len(ov) != 1 || ov[0].Source != "manual" {
+		t.Fatalf("overview: %+v %v", ov, err)
+	}
+}

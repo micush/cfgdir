@@ -1,0 +1,411 @@
+package backup
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Env is what the service needs from the daemon; the daemon fills it, tests replace it.
+type Env struct {
+	Root       func() string   // the path of the synced folder on this node; "" when none is set up
+	Secret     func() []byte   // the cluster secret
+	Self       func() string   // this node's id
+	Alive      func() []string // the ids of the nodes that are up, this one included
+	KnownHosts string          // the ssh known_hosts of this node
+	StateDir   string          // this node's own state directory (the passphrase key is kept here, never in the folder)
+	Now        func() time.Time
+}
+
+// Service is the backup engine of one node.
+type Service struct {
+	env  Env
+	coll *Collector
+
+	mu      sync.Mutex
+	running map[string]bool
+	inv     []Device
+	invErr  string
+	invAt   time.Time
+	cancel  context.CancelFunc
+	unseal  sync.Once
+}
+
+func NewService(env Env) *Service {
+	if env.Now == nil {
+		env.Now = time.Now
+	}
+	return &Service{env: env, coll: NewCollector(env.KnownHosts), running: map[string]bool{}}
+}
+
+// SetCollector replaces the collector (tests).
+func (s *Service) SetCollector(c *Collector) { s.coll = c }
+
+var ErrNoFolder = errors.New("no backup folder: the root folder \"/\" is missing or paused: see Configure ▸ Folders")
+
+// Store opens the folder.  With a passphrase set it needs this node to have been given it (ErrLocked otherwise).
+func (s *Service) Store() (*Store, error) {
+	root := s.env.Root()
+	if root == "" {
+		return nil, ErrNoFolder
+	}
+	cl, err := NewSealer(s.env.Secret())
+	if err != nil {
+		return nil, err
+	}
+	kf, err := loadKeyFile(root)
+	if err != nil {
+		return nil, err
+	}
+	if kf == nil {
+		return &Store{Root: root, S: cl}, nil
+	}
+	k, ok := s.cachedKey()
+	if !ok || !kf.Check(k) {
+		return nil, ErrLocked
+	}
+	// the cluster key stays as a fallback for a file that was sealed before the passphrase was set and not yet sealed again
+	return &Store{Root: root, S: NewSealerKeys(k, cl.keys[0])}, nil
+}
+
+// owner picks, by rendezvous hashing over the nodes that are up, the node that is to pull a device (key is the device's name) or, with the
+// key "@inventory", the node that asks indir.  Every node gets the same answer from the same list of nodes, with no talk between them, and
+// when a node goes down only its devices move.
+func Owner(nodes []string, key string) string {
+	best, bs := "", [32]byte{}
+	for _, n := range nodes {
+		h := sha256.Sum256([]byte(n + "\x00" + key))
+		if best == "" || string(h[:]) > string(bs[:]) {
+			best, bs = n, h
+		}
+	}
+	return best
+}
+
+func (s *Service) nodes() []string {
+	n := s.env.Alive()
+	if len(n) == 0 {
+		n = []string{s.env.Self()}
+	}
+	return n
+}
+
+func (s *Service) mine(key string) bool { return Owner(s.nodes(), key) == s.env.Self() }
+
+// Start runs the loop until Stop.
+func (s *Service) Start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.cancel = cancel
+	s.mu.Unlock()
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		time.AfterFunc(20*time.Second, func() { s.Tick(ctx) }) // after the folder has had a moment to open and sync
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				s.Tick(ctx)
+			}
+		}
+	}()
+}
+
+func (s *Service) Stop() {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+}
+
+const invEvery = 10 * time.Minute
+
+// Devices is the list this node knows: what indir last gave and the manual ones.
+func (s *Service) Devices() []Device {
+	st, err := s.Store()
+	if err != nil {
+		return nil
+	}
+	set, _ := st.LoadSettings()
+	s.mu.Lock()
+	inv := s.inv
+	s.mu.Unlock()
+	if inv == nil {
+		inv = st.LoadInventory() // written by the node that asks indir
+	}
+	return mergeDevices(set, inv)
+}
+
+// mergeDevices applies the selection to the cached indir list; the cache already holds the selected indir devices.
+func mergeDevices(set Settings, cached []Device) []Device {
+	var in []indirDevice
+	for _, d := range cached {
+		if d.Source == "manual" {
+			continue
+		}
+		in = append(in, indirDevice{Name: d.Name, Platform: d.Platform, Address: d.Address, Port: d.Port, Credential: d.Credential, Insecure: d.Insecure, Tags: d.Tags})
+	}
+	all := set
+	all.All = true // the cache is already selected
+	all.Tag = ""
+	return Select(all, in)
+}
+
+// refresh asks indir (on the node that owns that job) and caches the answer in the folder for the others.
+func (s *Service) refresh(ctx context.Context, st *Store, set Settings) {
+	if set.IndirURL == "" {
+		return
+	}
+	s.mu.Lock()
+	due := s.env.Now().Sub(s.invAt) >= invEvery
+	s.mu.Unlock()
+	if !due || !s.mine("@inventory") {
+		return
+	}
+	creds, err := st.LoadCreds()
+	var devs []Device
+	if err == nil {
+		var in []indirDevice
+		in, err = FetchInventory(ctx, set, creds["@indir"].Token)
+		if err == nil {
+			selected := Select(Settings{Tag: set.Tag, All: set.All, Exclude: set.Exclude}, in)
+			devs = selected
+		}
+	}
+	s.mu.Lock()
+	s.invAt = s.env.Now()
+	if err != nil {
+		s.invErr = err.Error()
+		s.mu.Unlock()
+		return
+	}
+	s.invErr, s.inv = "", devs
+	s.mu.Unlock()
+	_ = st.SaveInventory(devs)
+}
+
+// InventoryError is why the last ask of indir failed ("" when it did not).
+func (s *Service) InventoryError() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.invErr
+}
+
+// Tick does one round: ask indir if due, then pull every device of this node that is due.
+func (s *Service) Tick(ctx context.Context) {
+	st, err := s.Store()
+	if err != nil {
+		return
+	}
+	set, err := st.LoadSettings()
+	if err != nil {
+		return
+	}
+	s.unseal.Do(st.Unseal)
+	s.refresh(ctx, st, set)
+	now := s.env.Now()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, d := range s.Devices() {
+		if !s.mine(d.Name) {
+			continue
+		}
+		// the schedule is the scheduler's task "Back up the devices" (RunMine); here only a device that was never tried (indir has just sent
+		// it) is done at once, and one that failed is tried again after an hour
+		stt := st.GetStatus(d.Name)
+		if stt.At != 0 && (stt.OK || now.Sub(time.Unix(stt.At, 0)) < time.Hour) {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(d Device) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			s.Run(ctx, st, d)
+		}(d)
+	}
+	wg.Wait()
+}
+
+// Result is the outcome of one run.
+type Result struct {
+	Device  string `json:"device"`
+	OK      bool   `json:"ok"`
+	Changed bool   `json:"changed"`
+	Version string `json:"version,omitempty"`
+	Err     string `json:"err,omitempty"`
+}
+
+// Run pulls one device now and stores the result.  A run already going for the device is not doubled.
+func (s *Service) Run(ctx context.Context, st *Store, d Device) Result {
+	s.mu.Lock()
+	if s.running[d.Name] {
+		s.mu.Unlock()
+		return Result{Device: d.Name, Err: "a backup of this device is already running"}
+	}
+	s.running[d.Name] = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.running, d.Name); s.mu.Unlock() }()
+
+	res := Result{Device: d.Name}
+	now := s.env.Now()
+	stt := Status{At: now.Unix(), Node: s.env.Self()}
+	creds, err := st.LoadCreds()
+	var plain []byte
+	if err == nil {
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		plain, err = s.coll.Collect(cctx, d, creds[d.Credential])
+		cancel()
+	}
+	if err == nil {
+		var v Version
+		var changed bool
+		if v, changed, err = st.Add(d.Name, plain, now); err == nil {
+			res.OK, res.Changed, res.Version = true, changed, v.ID
+			stt.OK, stt.Hash, stt.Bytes = true, v.Hash, len(plain)
+			if set, serr := st.LoadSettings(); serr == nil && set.Keep > 0 {
+				st.Prune(d.Name, set.Keep) // the oldest go as a new one comes
+			}
+		}
+	}
+	if err != nil {
+		res.Err = err.Error()
+		stt.Err = res.Err
+	}
+	if werr := st.SetStatus(d.Name, stt); werr != nil && res.Err == "" {
+		res.Err = "the result could not be saved: " + werr.Error()
+	}
+	return res
+}
+
+// RunNow pulls the named devices (all when none is named) on this node, whoever owns them: a person asked.
+func (s *Service) RunNow(ctx context.Context, names []string) ([]Result, error) {
+	st, err := s.Store()
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+	var res []Result
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, d := range s.Devices() {
+		if len(want) > 0 && !want[d.Name] {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(d Device) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			r := s.Run(ctx, st, d)
+			mu.Lock()
+			res = append(res, r)
+			mu.Unlock()
+		}(d)
+	}
+	wg.Wait()
+	sort.Slice(res, func(i, j int) bool { return res[i].Device < res[j].Device })
+	if len(res) == 0 && len(want) > 0 {
+		return nil, fmt.Errorf("no such device to back up")
+	}
+	return res, nil
+}
+
+// RunMine backs up now every device that this node pulls (the scheduler's task "Back up the devices" runs it on each node), and says how it went.
+func (s *Service) RunMine(ctx context.Context) (string, error) {
+	st, err := s.Store()
+	if err != nil {
+		return "", err
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	sem := make(chan struct{}, 4)
+	var res []Result
+	for _, d := range s.Devices() {
+		if !s.mine(d.Name) {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(d Device) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			r := s.Run(ctx, st, d)
+			mu.Lock()
+			res = append(res, r)
+			mu.Unlock()
+		}(d)
+	}
+	wg.Wait()
+	sort.Slice(res, func(i, j int) bool { return res[i].Device < res[j].Device })
+	var bad []string
+	changed := 0
+	for _, r := range res {
+		if !r.OK {
+			bad = append(bad, r.Device+": "+r.Err)
+		} else if r.Changed {
+			changed++
+		}
+	}
+	sum := fmt.Sprintf("%d devices, %d changed", len(res), changed)
+	if len(bad) > 0 {
+		return sum, fmt.Errorf("%s; %d failed: %s", sum, len(bad), strings.Join(bad, "; "))
+	}
+	return sum, nil
+}
+
+// Info is one row of the device list.
+type Info struct {
+	Device
+	Versions   int    `json:"versions"`
+	LastChange int64  `json:"last_change"` // when the newest version was first seen
+	Latest     string `json:"latest,omitempty"`
+	Status     Status `json:"status"`
+	Owner      string `json:"owner,omitempty"`
+}
+
+// Overview lists every device that is backed up or has been, with its newest version and last run.
+func (s *Service) Overview() ([]Info, error) {
+	st, err := s.Store()
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]Device{}
+	for _, d := range s.Devices() {
+		have[d.Name] = d
+	}
+	for _, n := range st.Devices() { // a device no longer selected keeps its history
+		if _, ok := have[n]; !ok {
+			have[n] = Device{Name: n, Source: "removed"}
+		}
+	}
+	out := []Info{} // not null: the page lists them
+	nodes := s.nodes()
+	for n, d := range have {
+		vs, _ := st.Versions(n)
+		in := Info{Device: d, Versions: len(vs), Status: st.GetStatus(n), Owner: Owner(nodes, n)}
+		if len(vs) > 0 {
+			in.LastChange, in.Latest = vs[len(vs)-1].At, vs[len(vs)-1].ID
+		}
+		out = append(out, in)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// Prune is not offered: a version is never deleted by this program.  Old ones are removed by the file sync's own trash rules or by hand.
+
+// Svc is the service of this node (nil until the daemon has started it).
+var Svc *Service

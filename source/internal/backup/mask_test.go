@@ -1,0 +1,41 @@
+package backup
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestMask(t *testing.T) {
+	in := `hostname sw1
+enable secret 9 $9$abcdef
+username admin privilege 15 secret 9 $9$zzz
+snmp-server community public RO
+interface Gi1/0/1
+ description uplink to fw1
+ ip ospf message-digest-key 1 md5 7 0822455D0A16
+ ip address 10.0.0.1 255.255.255.0
+config system admin
+    edit "admin"
+        set password ENC SH2abcdef==
+        set psksecret ENC xyz
+    next
+-----BEGIN RSA PRIVATE KEY-----
+MIIEowIBAAKCAQEA
+-----END RSA PRIVATE KEY-----
+end
+`
+	out := string(Mask([]byte(in)))
+	for _, leak := range []string{"$9$abcdef", "$9$zzz", "SH2abcdef", "xyz", "MIIEow", "0822455D0A16", "RO\n"} {
+		if strings.Contains(out, leak) && leak != "RO\n" {
+			t.Errorf("%q leaked:\n%s", leak, out)
+		}
+	}
+	for _, keep := range []string{"hostname sw1", "description uplink to fw1", "ip address 10.0.0.1 255.255.255.0", "edit \"admin\""} {
+		if !strings.Contains(out, keep) {
+			t.Errorf("%q was removed:\n%s", keep, out)
+		}
+	}
+	if strings.Contains(out, "community public") {
+		t.Errorf("community leaked:\n%s", out)
+	}
+}
