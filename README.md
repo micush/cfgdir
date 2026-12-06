@@ -1,53 +1,32 @@
 # ConfigDirector
 
-**ConfigDirector backs up the configuration of every switch and firewall, keeps every version unfiltered, shows what changed between any versions, and replicates the lot to every node.** It is a fork of filedir: the folder sync, cluster, gateways, web site and MCP server are filedir's; the backup engine (`source/internal/backup/`) sits on top. The part below this one, about folders, is how the backups reach every node.
+**ConfigDirector backs up the configuration of every switch and firewall, keeps every version unfiltered, shows what changed between any versions, and keeps a copy on every node.**
 
-## Backups
+It runs on one or more Linux machines (nodes). Each device is pulled by one node over SSH or the device's API, every changed configuration is stored as a new version, and the versions spread to the other nodes by a built-in folder sync, so losing a node loses nothing. You look at the backups, compare versions and set everything up in a web GUI, and an AI assistant can read them through an MCP server. It started as a fork of filedir and keeps its cluster, gateway (shared virtual IP, VIP), web GUI, MCP server and update machinery.
 
-- **Which devices.** Works with or without indir. On its own, add the devices and their logins by hand (Configure ▸ Settings ▸ Backups). Or point it at indir (indir sends them). A device of indir that carries the tag `backup` (the tag is configurable, or back up everything that has a collector) is backed up automatically, and a device you tag later is picked up within ten minutes. Devices added by hand and devices from indir can be used together.
-- **How.** Its own collectors: SSH `show running-config` for IOS-XE, IOS, NX-OS, EOS and AOS-CX, `show configuration` for Junos, the full-backup API of FortiOS (every VDOM, as System ▸ Configuration ▸ Backup saves it), the XML API of PAN-OS (the running configuration, as Export named configuration snapshot saves it; the login's token is the API key, or give a user and a password and a key is asked for at each run) and `tmsh show running-config` over SSH for BIG-IP. indir sends only the *name* of each device's login, so the logins (user and password, SSH key, or FortiOS API key) are kept here under the same names, sealed.
-- **What is kept.** The whole text, unfiltered, whenever it differs from the newest version (the SHA-256 is the version's name; a run that finds no change writes nothing). Files are written once and never changed. They are sealed with AES-256-GCM. With a **passphrase** set (Configure ▸ Settings ▸ Backups ▸ Encryption) the key comes from it (PBKDF2-SHA256, 600,000 rounds) and from nothing the cluster holds; the folder holds only a salt and a check value. Without one the key is derived from the cluster secret. Either way the synced folder or a copy of the disk shows no secrets. The passphrase is kept nowhere: each node is given it once (it asks on the Backups page) and keeps the derived key in its own state directory, outside the synced folder. A lost passphrase means unreadable backups.
-- **Replication.** Versions live in the synced folder `configs` and spread to every node by the file sync. Each device is pulled by exactly one node, chosen by rendezvous hashing over the nodes that are up, so two nodes never write the same file; when a node goes down its devices move to the others.
-- **Comparing.** Backups page: a device's versions, newest first; tick two to twelve and Compare shows what changed between neighbours, unified or side by side, with or without time stamps and counters (the storage always keeps them; only the view hides them).
-- **MCP.** `backup_devices`, `backup_versions`, `backup_get`, `backup_diff` (secrets shown as `<hidden>`, except at privacy level `none`) and, with a read-write key, `backup_run`.
-- **Who can read.** Everyone who may sign in to the management GUI sees configurations whole, secrets included, and read-only accounts may read but not change anything. Give GUI access only to people who may see the network's secrets.
+![The Backups page: the versions of one device](snaps/backups.png)
 
-Devices and logins are added in Configure ▸ Settings ▸ Backups (the tabs **Encryption**, **Devices** and **Logins**):
+The pictures in this README come from the GUI running against made-up data, so the names and numbers in them are examples.
+
+## What you get
+
+**Devices.** Add them by hand under Configure ▸ Settings ▸ Backups, or let indir send them. Both work, alone or together. A device of indir that carries the tag `backup` (the tag is configurable, or back up everything that has a collector) is backed up automatically, and a device you tag later is picked up within ten minutes.
+
+**Collectors.** cfgdir has its own: SSH `show running-config` for IOS-XE, IOS, NX-OS, EOS and AOS-CX, `show configuration` for Junos, the full-backup API of FortiOS (every VDOM, as System ▸ Configuration ▸ Backup saves it), the XML API of PAN-OS (the running configuration, as Export named configuration snapshot saves it; the login's token is the API key, or give a user and a password and a key is asked for at each run) and `tmsh show running-config` over SSH for BIG-IP. The OpenSSH client (`ssh`) must be installed on the nodes. The first connection to a device learns its host key; a device marked insecure (in indir, or **No check** here) is not checked.
+
+**Logins.** A device names the login it uses; the login (user and password, SSH key, or FortiOS API key) is kept here under that name, sealed. indir sends only the name of a login, never its secret, so the logins are made here either way. Settings ▸ Backups has three tabs, **Encryption**, **Devices** and **Logins**, and nothing on them has a Save button: a field is written when you leave it.
 
 ![Settings, Backups, Devices](snaps/settings-devices.png)
 
 ![Settings, Backups, Logins](snaps/settings-logins.png)
 
-Set up: add a synced folder with the id `configs` (Configure ▸ Folders, or `settings.files.folders` in the config file), then open Configure ▸ Settings ▸ Backups: add the logins and the devices, or point it at indir.
+**What is kept.** The whole text, unfiltered, whenever it differs from the newest version (the version is named for its date and time; a run that finds no change writes nothing). Files are written once and never changed. *Backups to keep* limits how many are kept of each device (the newest), and *Never back up* leaves devices out by name. A device is backed up by the scheduled task (daily at 02:00 by default, Operate ▸ Scheduler), by **Back up now** on Monitor ▸ Backups, or by `backup_run`.
 
-ConfigDirector (`cfgdir`) keeps folders identical on several machines. You pick a folder on one node, give it a name, and every node that has a folder with that name ends up with the same files. Write to any node and the change shows up on the others, usually within about 40 seconds. There is no central copy. If a node is down, it only misses what changed while it was away, and it catches up when it returns.
+**Encryption.** The stored files are sealed with AES-256-GCM. With a **passphrase** set (Settings ▸ Backups ▸ Encryption) the key comes from it (PBKDF2-SHA256, 600,000 rounds) and from nothing the cluster holds; the folder holds only a salt and a check value. Without one the key is derived from the cluster secret. Either way the folder, or a copy of the disk, shows no secrets. The passphrase is kept nowhere: each node is given it once (it asks on the Backups page) and keeps the derived key in its own state directory, outside the synced folder. A lost passphrase means unreadable backups.
 
-It is a single Go program that uses nothing outside the standard library. It shares its cluster, shared virtual IP (VIP), web GUI, MCP server and update machinery with its sibling programs flowdir and logdir.
-
-![The Backups page: the versions of one device](snaps/backups.png)
-
-## What you get
-
-**Folders.** Configure ▸ Folders is the list of folders to keep in step. Each has an id, a path on the node, optional ignore patterns, a size limit and a trash retention. The same id on two nodes means the same folder, and the path can differ from node to node.
-
-**Fast transfers between nodes.** A node that needs a file asks every node that has that version for blocks, in parallel, and checks each block's hash as it arrives. If one node fails, it asks another. Big files are shared while they are still on their way: nodes tell each other which blocks they already have and take blocks in different orders, so a new file spreads over all the nodes' uplinks instead of just the first one's. The protocol is our own and does not speak BitTorrent.
-
-**Encryption.** Nodes talk over TLS with pinned certificates, and every request is signed. File traffic has its own port, 11113.
-
-**Conflicts.** Each file carries a version vector. If two nodes change the same file at the same time, a change beats a delete, and otherwise the later modification wins. The loser is kept next to the winner as `name.sync-conflict-DATE-TIME-NODE.ext`, so nothing is lost.
-
-**Safety nets.**
-- A folder must contain a `.cfgdir` marker, so an unmounted disk can't pass for a mass delete.
-- A sync that would delete more than half of a folder (and more than 100 files) is refused.
-- Replaced and deleted files go to `.cfgdir/trash`, for 30 days unless you change it.
-- Symlinks are never followed out of a folder.
-- Synced folders stop accepting files when their disk is 80% full (you can change the limit).
-
-**A file manager in the browser.** The Files page has a folder tree and a list. There are no buttons: everything is in the right-click menu. Click selects, Ctrl+click and Shift+click select several, and the menu then acts on the whole selection. You can drop files and whole folders from your computer onto it to upload them, and download a folder or a selection as a zip. Copy, move and upload show progress in the footer, and a copy can be cancelled. An upload that is cut off carries on where it stopped.
+**The Backups page.** The first entry of the menu. The folder tree is on the left and the list on the right: `configs` holds a folder per device, and a device's folder holds its versions, newest last. There are no buttons: everything is in the right-click menu. Click selects, Ctrl+click and Shift+click select several, and the menu then acts on the whole selection. Open reads a version as text. Select two to twelve versions and **Diff** shows what changed between neighbours, unified or side by side, with or without time stamps and counters (the storage always keeps them; only the view hides them). Right-click `configs` or a device and choose **Backup** to back it up now. You can also download a folder or a selection as a zip, and rename, copy, delete or upload files.
 
 ![The right-click menu on two selected versions](snaps/backups-menu.png)
-
-Select two versions and Diff shows what changed between them:
 
 ![Diff of two versions](snaps/backups-diff.png)
 
@@ -55,26 +34,25 @@ Properties gives a file and a folder the same facts. For a folder, the size is e
 
 ![Properties of a folder](snaps/properties.png)
 
-**Quick change detection.** A change made on a node's disk is noticed within about a second (inotify), and the other nodes are told right away. A scan every 30 seconds remains as a safety net.
-
-
-
-**MCP.** An assistant can call `files_status`, `files_list`, `files_read`, `list_nodes` and `get_topology`. Read-write keys can also upload (`files_write`) and make folders, copy, move, rename and delete files (`files_mkdir`, `files_copy`, `files_move`, `files_delete`), and look at, restore from and empty the trash (`files_trash`, `files_trash_restore`, `files_trash_empty`). Nothing else can be changed through MCP.
-
-**Monitoring.** Monitor ▸ Files lists every folder on every node, and shows how each node stands with each other node and which large files are being copied right now.
-
-![Monitor, Files](snaps/monitor-files.png)
-
-Monitor ▸ Backups lists the devices with how many versions each has and when each was last backed up:
+**Monitoring.** Monitor ▸ Backups lists the devices with how many versions each has and when each was last backed up, and has a button for each device and for all of them.
 
 ![Monitor, Backups](snaps/monitor-backups.png)
 
-The pictures in this README come from the GUI running against made-up data, so the names and numbers in them are examples.
+Monitor ▸ Files lists every synced folder on every node, how each node stands with each other node, and which large files are being copied right now.
 
-Several nodes can share a gateway VIP (see below), and you can manage the whole cluster from any node, in the GUI or on the command line.
+![Monitor, Files](snaps/monitor-files.png)
+
+**On every node.** The versions live in the synced folder, and each node holds a full copy (see [Replication](#replication)). Each device is pulled by exactly one node, chosen by rendezvous hashing over the nodes that are up, so two nodes never write the same file; when a node goes down its devices move to the others. You can manage the whole cluster from any node, in the GUI or on the command line.
+
+**MCP.** An assistant can read the backups (`backup_devices`, `backup_versions`, `backup_get`, `backup_diff`) and, with a read-write key, start a run. See [MCP tools](#mcp-tools).
+
+**Who can read.** Everyone who may sign in to the web GUI sees configurations whole, secrets included, and read-only accounts may read but not change anything. Give GUI access only to people who may see the network's secrets.
+
+**Set up.** Nothing to prepare for the storage: the backups are kept in the folder `configs` of the default synced folder `/` (at `/var/lib/cfgdir/folders/root`), or in a synced folder whose id is `configs` if you made one. Then open Settings ▸ Backups and add the logins and the devices, or point it at indir. `QUICKSTART.md` goes through it.
 
 ## Contents
 
+- [What you get](#what-you-get)
 - [Status](#status)
 - [Ports](#ports)
 - [How it works](#how-it-works)
@@ -87,7 +65,7 @@ Several nodes can share a gateway VIP (see below), and you can manage the whole 
 - [Clustering](#clustering)
 - [Anycast addresses, BGP and OSPF](#anycast-addresses-bgp-and-ospf)
 - [Neighbor discovery (LLDP)](#neighbor-discovery-lldp)
-- [File distribution](#file-distribution)
+- [Replication](#replication)
 - [DNS registration](#dns-registration)
 - [Configuration file](#configuration-file)
 - [Build from source](#build-from-source)
@@ -97,11 +75,12 @@ Several nodes can share a gateway VIP (see below), and you can manage the whole 
 
 | Area | State |
 |---|---|
-| VIP election, anycast, BGP, OSPF, LLDP, cluster, users, backups, scheduler, updates | built in |
-| File sync | version vectors, block hashes, swarm fetch (partly downloaded files are shared too), conflict copies, trash, tombstones |
-| File manager | the Files page: tree, multi-select, drag-and-drop upload, zip download, edit, rename, copy, delete, properties |
-| MCP | `files_status`, `files_list`, `files_read`, `list_nodes`, `get_topology`, and, for read-write keys, `files_write`, `files_mkdir`, `files_copy`, `files_move` and `files_delete` |
-| Web GUI | Files (the default page), Topology, Monitor (including Files), Configure (including Folders) |
+| Backups | collectors for IOS-XE, IOS, NX-OS, EOS, AOS-CX, Junos, FortiOS, PAN-OS and BIG-IP; versions kept unfiltered and sealed; Diff; devices by hand or from indir; passphrase |
+| Replication | the folder sync: version vectors, block hashes, swarm fetch (partly downloaded files are shared too), conflict copies, trash, tombstones |
+| Backups page | tree, multi-select, drag-and-drop upload, zip download, Diff, rename, copy, delete, properties |
+| MCP | `backup_devices`, `backup_versions`, `backup_get`, `backup_diff`, `backup_run`, `backup_sync`, the `files_*` tools, `list_nodes`, `get_topology` |
+| Web GUI | Backups (the default page), Topology, Operate, Monitor (including Backups and Files), Configure (including Folders and Settings ▸ Backups) |
+| Also built in | VIP election, anycast, BGP, OSPF, LLDP, cluster, users, scheduler, updates, DNS registration |
 | Not yet | rarest-first block ordering (blocks are taken in random order while a file is shared) |
 
 ## Ports
@@ -157,6 +136,12 @@ The endpoint speaks MCP over streamable HTTP with JSON answers (protocol version
 
 | Tool | What it does |
 |---|---|
+| `backup_devices` | the devices that are backed up: platform, address, number of versions, when it last changed, the result of the last run and the node that pulls it |
+| `backup_versions` | the stored versions of one device, oldest first; each is a change |
+| `backup_get` | one stored configuration, by version id, `latest` or `previous`, in parts if it is large (secrets shown as `<hidden>`, except at privacy level `none`) |
+| `backup_diff` | the changed lines between two versions of a device, by default the one before the newest against the newest; time stamps and counters left out unless asked |
+| `backup_run` | back up some or all devices now (read-write keys only) |
+| `backup_sync` | set the devices to back up and their login names: what indir calls (read-write keys only) |
 | `files_status` | each folder on every node: state, files, bytes, what is queued, peers and errors |
 | `files_list` | the files and folders in a folder path, with size, time and version |
 | `files_read` | download a file (text, or base64 in parts of up to 512 KB) |
@@ -168,13 +153,13 @@ The endpoint speaks MCP over streamable HTTP with JSON answers (protocol version
 | `files_trash`, `files_trash_restore`, `files_trash_empty` | look at the trash of the node that answers (each node keeps its own), put something back, or remove it all for good (restore and empty: read-write keys only; empty needs `confirm: true`) |
 | `list_nodes`, `get_topology` | the cluster: the nodes (reachable, paused, primary, version, update state) and the gateways with their active node and anycast addresses |
 
-An MCP caller can list files and read the state of the cluster, and with a read-write key upload a file.
+An MCP caller can read the backups, list files and read the state of the cluster; with a read-write key it can start a backup run and change files.
 
-**Big files.** `files_read` and `files_write` carry a file as text in the conversation (base64, in parts), which is fine for a config file and hopeless for an archive: a 2 MB file is about 3 MB of base64. Use the Files page or the folder on a node for anything big. A delete goes to the folder's trash, as on the Files page, and only `files_trash_empty`, which needs a confirmation, removes anything for good. The only tools about backups are `backup_devices`, `backup_versions`, `backup_get`, `backup_diff` and, with a read-write key, `backup_run` and `backup_sync`; there is no tool for cfgdir's own configuration, the GUI's API, alerts, the scheduler, updates, the host's load, LLDP, the daemon log, users or cluster tokens. No tool takes a `node` either: the node that serves the endpoint answers, and a `node` argument is refused. An administrator reads those things in the GUI or the CLI.
+**Big files.** `files_read` and `files_write` carry a file as text in the conversation (base64, in parts), which is fine for a config file and hopeless for an archive: a 2 MB file is about 3 MB of base64. Use the Backups page or the folder on a node for anything big. A delete goes to the folder's trash, as on the Backups page, and only `files_trash_empty`, which needs a confirmation, removes anything for good. There is no tool for cfgdir's own configuration, the GUI's API, alerts, the scheduler, updates, the host's load, LLDP, the daemon log, users or cluster tokens. No tool takes a `node` either: the node that serves the endpoint answers, and a `node` argument is refused. An administrator reads those things in the GUI or the CLI.
 
 ## Security
 
-- **MCP reads, and writes only the files of the synced folders.** Settings, the cluster, gateways, schedules, updates, alerts, users and certificates are changed in the GUI. The rule sits in the request path, so no route can slip past it.
+- **MCP reads the backups and the synced folders, and writes only the files of the synced folders and starts backup runs.** Settings, the cluster, gateways, schedules, updates, alerts, users and certificates are changed in the GUI. The rule sits in the request path, so no route can slip past it.
 - **Secrets never reach a caller.** Keys, SNMP communities, passwords and join codes read `(hidden)` to every MCP caller, and to read-only GUI accounts too.
 - **Nodes authenticate each other.** File traffic on port 11113 uses TLS with pinned certificates and signed requests. A node that isn't in the cluster can't ask for an index or a block.
 - **Everything is logged.** Each MCP call is logged with the caller's name (`KEYNAME@ADDRESS`, or just the address) and the tool.
@@ -241,9 +226,11 @@ A `kill -9` takes it away within the lifetime. BGP and OSPF settings are per nod
 
 With `settings.lldp` on, every node runs lldpd. The switches then see the nodes, and each node reports the switch port it's plugged into (`cfgdir --lldp`, and in the GUI). It's reporting only.
 
-## File distribution
+## Replication
 
-A folder is a row in Configure ▸ Folders (`settings.files.folders`):
+The backups reach every node through a folder sync. It is general: it keeps any folder identical on several nodes, and the backups are one folder of it. You pick a folder on one node, give it a name, and every node that has a folder with that name ends up with the same files. Write to any node and the change shows up on the others, usually within about 40 seconds. There is no central copy. If a node is down, it only misses what changed while it was away, and it catches up when it returns.
+
+A folder is a row in Configure ▸ Folders (`settings.files.folders`). The default folder `/` is made at first start and holds `configs`, where the backups are.
 
 | Field | Meaning |
 |---|---|
@@ -252,19 +239,26 @@ A folder is a row in Configure ▸ Folders (`settings.files.folders`):
 | `ignore` | patterns that are neither scanned nor sent |
 | `ignore_perms` | don't treat a permission change as a change |
 | `max_file_mb` | the largest file taken; 0 means no limit |
-| `trash_days` | how long replaced and deleted files stay in `.cfgdir/trash` (default 30); while a "Disk nearly full" alert is open on a node, that node empties the trash of the folders on the full disk. the trash folder at the end of the Files folder pane lists a node's trash, with Restore, Delete and Empty trash on right-click |
+| `trash_days` | how long replaced and deleted files stay in `.cfgdir/trash` (default 30); while a "Disk nearly full" alert is open on a node, that node empties the trash of the folders on the full disk. The trash entry at the end of the Backups page's folder tree lists a node's trash, with Restore, Delete and Empty trash on right-click |
 | `paused` | stop syncing this folder |
 
-A change is noticed by a scan every 30 s, and by an immediate scan after anything done in the Files page. Peers are asked for changes every 10 s. A new file normally reaches every node within about 40 s.
+**Detection.** A change made on a node's disk is noticed within about a second (inotify), and the other nodes are told right away. A scan every 30 s remains as a safety net, and a scan runs at once after anything done in the Backups page. Peers are asked for changes every 10 s.
 
-**How a file moves.** Files are split into blocks and hashed (BLAKE3, with vector code for x86-64, in plain Go elsewhere). A node that learns of a newer version asks every peer that holds it, and for a file of 8 blocks or more every peer that is pulling it too (each is asked once a second which blocks it has), for blocks, up to 16 at a time from each, takes each block from whichever peer answers, checks its hash and retries elsewhere on failure. The file is built under `.cfgdir/tmp` and then swapped in. If the file changed locally in the meantime, the pull is abandoned and treated as a conflict.
+**How a file moves.** Files are split into blocks and hashed (BLAKE3, with vector code for x86-64, in plain Go elsewhere). A node that learns of a newer version asks every peer that holds it, and for a file of 8 blocks or more every peer that is pulling it too (each is asked once a second which blocks it has), for blocks, up to 16 at a time from each, takes each block from whichever peer answers, checks its hash and retries elsewhere on failure. The file is built under `.cfgdir/tmp` and then swapped in. If the file changed locally in the meantime, the pull is abandoned and treated as a conflict. Big files are shared while they are still on their way, so a new file spreads over all the nodes' uplinks instead of just the first one's. The protocol is our own and does not speak BitTorrent.
 
-**Conflicts.** Two nodes that change a file at the same time end up with the same winning file, and the other version is kept as `name.sync-conflict-DATE-TIME-NODE.ext` in the same folder. A change beats a delete. Otherwise the later modification time wins.
+**Encryption in transit.** Nodes talk over TLS with pinned certificates, and every request is signed. File traffic has its own port, 11113.
+
+**Conflicts.** Each file carries a version vector. Two nodes that change a file at the same time end up with the same winning file, and the other version is kept as `name.sync-conflict-DATE-TIME-NODE.ext` in the same folder. A change beats a delete. Otherwise the later modification time wins. Backups are written once by one node, so they don't conflict.
 
 **Deletes.** A delete travels as a tombstone, kept 180 days. A node that was offline longer than that and still has the file brings it back, so don't leave a node off for months. Deleted and replaced files are in `.cfgdir/trash/<time>/`.
 
-**The Files page.** The folders are in the tree on the left. Right-click a file, a folder, a folder in the tree or the empty space. A file offers Open (text files up to 1 MB open for editing), Download, Rename, Delete, Copy path and Properties. A folder adds Download as zip, Upload files here, Upload folder here, New folder here and New text file here. Click, Ctrl+click, Shift+click and Ctrl+A select several; the menu then offers a zip download, Delete, Copy paths and Properties for all of them. A read-only account sees only what doesn't change anything. Dropping files or folders on the list, a folder or the tree uploads them with their structure.
+**Safety nets.**
+- A folder must contain a `.cfgdir` marker, so an unmounted disk can't pass for a mass delete.
+- A sync that would delete more than half of a folder (and more than 100 files) is refused.
+- Symlinks are never followed out of a folder.
+- Synced folders stop accepting files when their disk is 80% full (you can change the limit).
 
+**The Backups page menus.** Right-click a file, a folder, a folder in the tree or the empty space. A file offers Open (text files up to 1 MB open), Download, Rename, Delete, Copy path and Properties. A folder adds Download as zip, Upload files here, Upload folder here, New folder here and New text file here; `configs` and a device's folder also offer Backup. Click, Ctrl+click, Shift+click and Ctrl+A select several; the menu then offers Diff (for two to twelve versions), a zip download, Delete, Copy paths and Properties for all of them. A read-only account sees only what doesn't change anything. Dropping files or folders on the list, a folder or the tree uploads them with their structure. Copy, move and upload show progress in the footer, a copy can be cancelled, and an upload that is cut off carries on where it stopped. The backups' own settings directory, `_cfgdir`, is not listed (it is still synced).
 
 **Limits.** Blocks of a big file are taken in random order, not rarest first. A small file (under 8 blocks) is only offered once a node has all of it. A file's name must be valid on every node (no `..`, no control characters). Keep the nodes' clocks roughly in step, because conflicts are decided by modification time.
 

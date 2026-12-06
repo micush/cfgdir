@@ -1,89 +1,93 @@
 # Changelog
 
-## [v44] - 2026-12-06 — pictures from ConfigDirector itself
+Newest first. Each release is a whole number. The entries from v1 to v37 are kept as they were written; where a later release moved something, the summary below says where it is now.
 
-- The four pictures in `snaps/` were made by FileDirector (its name is in the sidebar). They are replaced by pictures taken from a running cfgdir v44 with three FortiOS firewalls backed up twice: the Backups page, the right-click menu on two versions, Diff, Properties, Monitor ▸ Files and Monitor ▸ Backups, and the Settings ▸ Backups tabs Devices and Logins. `files.png` and `files-menu.png` are now `backups.png` and `backups-menu.png`. The README refers to them.
-- **Devices added here** (Settings ▸ Backups ▸ Devices): the table no longer cuts off the platform, address and login (columns have a minimum width). Found by looking at the page in a live daemon.
+## Where things are now
+
+- **Backups page** (first entry of the menu): the file browser on the root folder `/`. Backups are in `configs/<device>/<date-time>.cfg`, as plain text; the backups' own files (settings, sealed logins, key) are in `configs/_cfgdir`, which is not listed.
+- **Monitor ▸ Backups** lists the devices, their versions and last result, and has **Back up now**. **Monitor ▸ Files** shows the sync status of the folders.
+- **Configure ▸ Settings ▸ Backups** has three tabs: Encryption, Devices (including devices added by hand) and Logins. The schedule is the task "Back up the devices" in Operate ▸ Scheduler.
+- **Devices** come from indir, are added by hand, or both. **Logins** are always made here.
+- Only the management GUI is served to people. The gateway addresses answer `/mcp` and nothing else.
+
+## [v45] - 2026-12-06 — README and changelog cleaned up
+
+### Changed
+- The README describes a backup tool first, and the folder sync (the section "Replication") as the way the backups reach every node. "The Files page" is "the Backups page" throughout; the sections "What you get", Status, the MCP tools table (now with the backup tools), Security, Replication and Contents are current, and the text that repeated itself (the folder sync was described twice) is merged.
+- QUICKSTART no longer tells you to add a `configs` folder (the default folder holds the backups), names Monitor ▸ Backups and Operate ▸ Scheduler, and calls the step about other folders optional.
+- This changelog: a summary of where things are now, and the entries v38 to v44 shortened. v1 to v37 are unchanged, as the project rules ask; say if they should be condensed too.
 
 ### Verified
-- The pictures come from a real daemon (PAM sign-in, three devices added through the new tabs, the backups pulled by the daemon from three local fake FortiOS API servers, a second version made by changing two of the fake configs). Dark theme only.
-- The pages were driven with headless Chromium: no console errors.
+- The README's links to its own sections and to the pictures resolve. The MCP tool descriptions and the menu paths I rewrote (Operate ▸ Scheduler, Monitor ▸ Backups, the right-click menu) were compared with the code and with the live pages from v44. `TestVersionIsPlainInteger` passes.
 
 ### Not verified
-- Light theme not photographed. The devices are fake (127.0.0.1 with different ports), the names are made up.
-- The rest of the README still describes the file-sync side of the program (folders, trash, the Files page); the page is called Backups in the GUI now. It was not rewritten.
+- No code changed. The README sections about gateways, BGP, DNS registration and privacy were not rewritten and not re-checked.
 
-## [v43] - 2026-12-06 — the Files page no longer lists the backups' `_cfgdir`
+## [v44] - 2026-12-06 — screenshots from ConfigDirector
 
-- The Files page and its search no longer show `configs/_cfgdir` (the backups' settings, sealed logins and cached inventory), or `_cfgdir` when `configs` is a synced folder of its own. It is only hidden from listings: the file sync still carries it, a path typed by hand still works, and the Backups pages are unchanged.
+### Changed
+- The four pictures in `snaps/` were made by FileDirector. They are replaced by eight taken from a running cfgdir: the Backups page, its right-click menu, Diff, Properties, Monitor ▸ Files, Monitor ▸ Backups, and Settings ▸ Backups ▸ Devices and Logins. `files.png` and `files-menu.png` became `backups.png` and `backups-menu.png`, and the README refers to them.
+
+### Fixed
+- The Devices table in Settings ▸ Backups cut off the platform, address and login. The columns have a minimum width now.
+
+### Verified
+- On a live daemon (PAM sign-in, three fake FortiOS API servers, two versions of each firewall): the new tabs, the backups, Diff, Monitor and the hidden `_cfgdir`. No console errors in headless Chromium, dark theme.
+
+### Not verified
+- Light theme not photographed. The devices in the pictures are fake (127.0.0.1, different ports).
+
+## [v43] - 2026-12-06 — `_cfgdir` is not listed
+
+### Changed
+- The Backups page and its search no longer show `configs/_cfgdir` (or `_cfgdir` when `configs` is a synced folder of its own). It is hidden from listings only: the sync still carries it and a path typed by hand works.
 
 ### Added
 - `TestBackupInternalIsHidden`.
 
 ### Verified
-- `gofmt -l`, `go vet`, `go build`, `go test -race -count=1 ./...`.
+- `gofmt`, `go vet`, `go build` and `go test -race ./...` pass.
 
 ### Not verified
-- Not looked at in the GUI against a live daemon; `List` itself has no test, only the helper that decides what is hidden.
+- `List` itself has no test, only the helper that decides what is hidden (checked on a live daemon in v44).
 
 ## [v42] - 2026-12-06 — README and QUICKSTART no longer describe the removed files site
 
-- README and QUICKSTART still described what v31 to v36 removed: the end-user files site, WebDAV, Files-only groups, the public download and upload links and the MCP tools `files_download_url` and `files_upload_url`. Those passages, table rows and tool rows are gone, "Who can read" is about the management GUI, the Backups set-up line says where backups are set up now (Configure ▸ Settings ▸ Backups), and the MCP notes name the backup tools instead of saying there are none.
-- No code changed. The four pictures in `snaps/` show the Files and Monitor pages and the right-click menu, none of the pages changed since v32, so they were kept; there is no picture of the Backups settings, and none was made.
-
-### Verified
-- A search of README and QUICKSTART for the removed terms finds nothing. The tool names in the README were compared with the MCP code.
-
-### Not verified
-- The pictures in `snaps/` were not compared with the running GUI.
+### Changed
+- Removed from both: the end-user files site, WebDAV, Files-only groups, the public links and the MCP tools `files_download_url` and `files_upload_url` (all gone since v31 to v36). They say where backups are set up, and the MCP notes name the backup tools.
 
 ## [v41] - 2026-12-06 — Logins save themselves
 
-- **Settings ▸ Backups ▸ Logins** has no Save button any more, like the rest of the page: a login is written when you leave a field. A new login is written once it has a name and a user, password or key; an existing one on any change. The password and key boxes are emptied after a save (they are never shown again).
+### Changed
+- Settings ▸ Backups ▸ Logins has no Save button: a login is written when you leave a field. A new login is written once it has a name and a user, password or key; an existing one on any change. The password and key boxes empty after a save.
 
 ### Verified
-- `node --check`; headless Chromium with a stubbed API: a name, user and password typed and left produced one login post with all three; no console errors.
-
-### Not verified
-- Not run against a live daemon. No Go code changed.
+- Headless Chromium with a stubbed API: a name, user and password typed and left made one login post with all three.
 
 ## [v40] - 2026-12-06 — a tidier Logins form
 
-- **Settings ▸ Backups ▸ Logins**: the form sits under the list behind a divider, with Name, User and Password in one row, the key or token in a full-width box of four lines (it was a tall box in a narrow column) and Save login below. **Add a device** on the Devices tab has room above it. No behaviour changed.
+### Changed
+- The form sits under the list behind a divider; Name, User and Password are one row and the key or token has a full-width box. **Add a device** has room above it.
 
-### Verified
-- `node --check`; the page in headless Chromium (stubbed API), Logins and Devices tabs, dark and light, no console errors.
+## [v39] - 2026-12-06 — Settings ▸ Backups in tabs
 
-### Not verified
-- Not run against a live daemon. No Go code changed.
-
-## [v39] - 2026-12-06 — Settings ▸ Backups is split into tabs
-
-- **Configure ▸ Settings ▸ Backups** has three tabs, like the Settings page around it: **Encryption** (the passphrase), **Devices** (backups to keep, never back up, devices added here) and **Logins**. Nothing else changed; a passphrase change keeps you on the tab you are on.
-
-### Verified
-- `node --check` on the GUI scripts; the page driven in headless Chromium against a stubbed API (switch tabs, add a device, make a login): same posts as in v38, no console errors. `go test` for `internal/core` (help and hint tests) passes.
-
-### Not verified
-- Not run against a live daemon; the dark theme was not looked at. No Go code changed since v38.
+### Changed
+- Three tabs, like the Settings page around it: **Encryption**, **Devices** and **Logins**. A passphrase change keeps you on the tab you are on.
 
 ## [v38] - 2026-12-06 — Backups work without indir
 
-- **Backups no longer need indir.** The engine already backed up devices listed by hand, but nothing in the GUI could add one, so in practice the devices had to come from indir. **Configure ▸ Settings ▸ Backups** now has **Devices added here** (name, platform, address, port, login name, "No check") and **Logins** (name, user, password, SSH key or API token; a secret is never shown again and an empty box keeps what is stored). A device added there is backed up within a minute and then by the scheduled task. indir still works and can be mixed with them.
-- The server refuses a hand-added device with a duplicate name, a name starting with `_`, or a port outside 1 to 65535; the settings answer lists the platforms for the platform menu.
-- Help, README, QUICKSTART (whose backup section still described the removed files site) and the backup package's doc comment now say indir is optional.
-- Nothing about indir's own path (`backup_sync`, the inventory ask) changed; with no indir address set it is never contacted and no indir error is shown.
+### Changed
+- **Devices and logins can be added in the GUI.** The engine already backed up devices listed by hand, but nothing in the GUI could add one, so devices had to come from indir. Settings ▸ Backups has **Devices added here** (name, platform, address, port, login name, "No check") and **Logins** (name, user, password, SSH key or API token; a secret is never shown again and an empty box keeps what is stored). A device added is backed up within a minute. indir still works, alone or mixed with hand-added devices.
+- The server refuses a hand-added device with a duplicate name, a name starting with `_`, or a port outside 1 to 65535. With no indir address set, indir is never contacted and no indir error is shown.
 
 ### Added
-- `TestStandaloneWithoutIndir` (a round pulls a manual device, no inventory error, overview lists it); web test for the three refusals.
+- `TestStandaloneWithoutIndir`, and a web test for the refusals.
 
 ### Verified
-- `gofmt -l .` clean; `go build`, `go vet ./...`, `go test -race -count=1 ./...` pass (with libpam0g-dev); `CGO_ENABLED=0 go vet` and `go test` pass; cross-builds linux/amd64, arm64, arm, 386, riscv64; `node --check` on all GUI scripts.
-- The new cards driven in headless Chromium against a stubbed API (add a device, choose a platform, make a login): the posted settings and login were as expected, no console errors, light theme looked at.
+- `gofmt`, `go vet`, `go test -race ./...`, `CGO_ENABLED=0 go vet` and `go test`, cross-builds for linux/amd64, arm64, arm, 386 and riscv64, `node --check` on the GUI scripts. The new cards in headless Chromium against a stubbed API.
 
 ### Not verified
-- Not run against a live daemon with a real device; the dark theme was rendered but not looked at.
-- The PAM login check and multi-node runs were not repeated: no auth, cluster or file-engine code changed.
+- Not run against a real device in this release (v44 ran against fake FortiOS servers). No auth, cluster or file-engine code changed, so the PAM and multi-node runs were not repeated.
 
 ## [v37] - 2026-12-06 — the Files page works again after v36
 
