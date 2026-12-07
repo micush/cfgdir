@@ -39,6 +39,12 @@ type ZipStats struct {
 // WriteZip writes the named files and folders (a folder with everything under it) to w as a zip.  A name of "" is the whole folder, which
 // goes in under rootName.  Each name goes in under its last part; two with the same last part are told apart by a number.
 func (f *Folder) WriteZip(w io.Writer, names []string, rootName string) (ZipStats, error) {
+	return f.WriteZipPlain(w, names, rootName, nil)
+}
+
+// WriteZipPlain is WriteZip with a hook: plain is given the folder-relative name and the content of each file, and may return other
+// content to put in the archive in its place (ok true), as for files that are sealed on this disk.
+func (f *Folder) WriteZipPlain(w io.Writer, names []string, rootName string, plain func(rel string, b []byte) ([]byte, bool)) (ZipStats, error) {
 	var st ZipStats
 	if len(names) == 0 || len(names) > MaxZipItems {
 		return st, fmt.Errorf("%w: between 1 and %d names", ErrBadName, MaxZipItems)
@@ -84,7 +90,7 @@ func (f *Folder) WriteZip(w io.Writer, names []string, rootName string) (ZipStat
 			continue
 		}
 		if !li.IsDir() {
-			if err := f.zipFile(zw, it.p, it.top, &st); err != nil {
+			if err := f.zipFile(zw, it.p, it.top, &st, plain); err != nil {
 				return st, err
 			}
 			continue
@@ -131,7 +137,7 @@ func (f *Folder) WriteZip(w io.Writer, names []string, rootName string) (ZipStat
 				}
 				st.Folders++
 			case d.Type().IsRegular():
-				return f.zipFile(zw, p, name, &st)
+				return f.zipFile(zw, p, name, &st, plain)
 			default: // a link, a socket, a device
 				st.Skipped++
 			}
@@ -159,7 +165,7 @@ func cleanTop(s string) string {
 
 // zipFile adds one plain file.  A file that cannot be opened (or has become a link) is counted and left out; a failure to write to the
 // archive ends it.
-func (f *Folder) zipFile(zw *zip.Writer, p, name string, st *ZipStats) error {
+func (f *Folder) zipFile(zw *zip.Writer, p, name string, st *ZipStats, plain func(string, []byte) ([]byte, bool)) error {
 	fh, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		st.Skipped++
@@ -179,6 +185,37 @@ func (f *Folder) zipFile(zw *zip.Writer, p, name string, st *ZipStats) error {
 	h.Name, h.Method = name, zip.Deflate
 	if packed(name) {
 		h.Method = zip.Store
+	}
+	if plain != nil && info.Size() <= 32<<20 {
+		if rel, rerr := filepath.Rel(f.root, p); rerr == nil {
+			if raw, rerr := io.ReadAll(io.LimitReader(fh, info.Size())); rerr == nil {
+				if b, ok := plain(filepath.ToSlash(rel), raw); ok {
+					h.UncompressedSize64 = uint64(len(b))
+					zf, err := zw.CreateHeader(h)
+					if err != nil {
+						return err
+					}
+					n, err := zf.Write(b)
+					st.Bytes += int64(n)
+					if err != nil {
+						return err
+					}
+					st.Files++
+					return nil
+				}
+				zf, err := zw.CreateHeader(h)
+				if err != nil {
+					return err
+				}
+				n, err := zf.Write(raw)
+				st.Bytes += int64(n)
+				if err != nil {
+					return err
+				}
+				st.Files++
+				return nil
+			}
+		}
 	}
 	zf, err := zw.CreateHeader(h)
 	if err != nil {

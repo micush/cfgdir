@@ -18,6 +18,8 @@ import (
 type Store struct {
 	Root string
 	S    *Sealer
+	// Enc: new versions are sealed (and ConvertConfigs seals what is not).  A sealed file is always read, whatever Enc is.
+	Enc bool
 
 	mu sync.Mutex // one write at a time on this node
 }
@@ -94,7 +96,7 @@ func (st *Store) Versions(name string) ([]Version, error) {
 		if legacyID(id) {
 			v.Hash = id[11:]
 		} else if ierr == nil {
-			v.Hash = fileHash(filepath.Join(d, e.Name()), fi)
+			v.Hash, v.Bytes = st.fileHash(name, id, filepath.Join(d, e.Name()), fi)
 		}
 		out = append(out, v)
 	}
@@ -128,17 +130,25 @@ func (st *Store) Read(name, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !legacyID(id) || Hash(b) == id[11:] { // the text itself (a version before v29 may still be sealed)
+	if !IsSealed(b) { // the text itself
 		return b, nil
 	}
-	p, err := st.S.Open(b, name+"/"+id) // sealed by an earlier version
+	p, err := st.S.Open(b, name+"/"+id) // sealed: by this release (encryption at rest) or by an earlier one
 	if err != nil {
 		return nil, fmt.Errorf("%s/%s: %w", name, id, err)
 	}
-	if Hash(p) != id[11:] {
+	if legacyID(id) && Hash(p) != id[11:] {
 		return nil, fmt.Errorf("%s/%s: the text does not match its hash", name, id)
 	}
 	return p, nil
+}
+
+// encode is what is written for a version: the text, or the text sealed when encryption at rest is on.
+func (st *Store) encode(name, id string, plain []byte) ([]byte, error) {
+	if !st.Enc {
+		return plain, nil
+	}
+	return st.S.Seal(plain, name+"/"+id)
 }
 
 // Add stores plain as a new version unless the newest one is the same text.  It reports whether a version was written.
@@ -166,8 +176,12 @@ func (st *Store) Add(name string, plain []byte, at time.Time) (Version, bool, er
 			id = IDOf(at)
 		}
 	}
-	// stored as it is: a backup is for restoring a device, so it has to be readable (the logins are the sealed part)
-	if err := writeAtomic(filepath.Join(d, id+".cfg"), plain); err != nil {
+	// stored as it is, so it can be copied back to a device (the logins are sealed), unless encryption at rest is on
+	out, err := st.encode(name, id, plain)
+	if err != nil {
+		return Version{}, false, err
+	}
+	if err := writeAtomic(filepath.Join(d, id+".cfg"), out); err != nil {
 		return Version{}, false, err
 	}
 	return Version{ID: id, At: IDTime(id), Hash: h, Bytes: int64(len(plain))}, true, nil
@@ -178,21 +192,34 @@ func (st *Store) exists(dir, id string) bool {
 	return err == nil
 }
 
-// the hash of a stored text is worked out once for as long as the file is as it was (size and time)
+// the hash and length of a stored text are worked out once for as long as the file is as it was (size and time); a sealed file has to be
+// opened for that
 var hashCache sync.Map
 
-func fileHash(path string, fi os.FileInfo) string {
+type hashed struct {
+	h string
+	n int64
+}
+
+func (st *Store) fileHash(name, id, path string, fi os.FileInfo) (string, int64) {
 	key := fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixNano())
 	if v, ok := hashCache.Load(key); ok {
-		return v.(string)
+		return v.(hashed).h, v.(hashed).n
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return ""
+		return "", fi.Size()
 	}
-	h := Hash(b)
-	hashCache.Store(key, h)
-	return h
+	if IsSealed(b) {
+		p, err := st.S.Open(b, name+"/"+id)
+		if err != nil {
+			return "", fi.Size() // not opened (the wrong key): no hash, and it is not remembered
+		}
+		b = p
+	}
+	r := hashed{Hash(b), int64(len(b))}
+	hashCache.Store(key, r)
+	return r.h, r.n
 }
 
 // Unseal brings the versions of an earlier release up to date: a sealed one is written as plain text, and one named by seconds and hash is
@@ -215,7 +242,8 @@ func (st *Store) Unseal() {
 				at = at.Add(time.Second)
 				id = IDOf(at)
 			}
-			if writeAtomic(filepath.Join(dir, id+".cfg"), p) == nil {
+			out, err := st.encode(d, id, p)
+			if err == nil && writeAtomic(filepath.Join(dir, id+".cfg"), out) == nil {
 				os.Remove(filepath.Join(dir, v.ID+".cfg"))
 			}
 		}
@@ -325,4 +353,53 @@ func (st *Store) LoadInventory() []Device {
 		json.Unmarshal(b, &ds)
 	}
 	return ds
+}
+
+// ConvertConfigs makes every stored configuration agree with Enc: sealed under the first key when it is on (a plain one is sealed, one
+// under an older key is sealed again), plain when it is off.  A file that is right is left alone and one that cannot be opened is left as
+// it is and reported at the end; running it again finishes the job.  Reading works for either kind, so nothing is unreadable meanwhile.
+func (st *Store) ConvertConfigs() (done int, err error) {
+	first := NewSealerKeys(st.S.keys[0])
+	for _, d := range st.Devices() {
+		vs, _ := st.Versions(d)
+		for _, v := range vs {
+			if legacyID(v.ID) {
+				continue // Unseal's
+			}
+			path := filepath.Join(st.Root, d, v.ID+".cfg")
+			b, rerr := os.ReadFile(path)
+			if rerr != nil {
+				continue
+			}
+			sealed := IsSealed(b)
+			var plain []byte
+			switch {
+			case st.Enc && sealed:
+				if _, oerr := first.Open(b, d+"/"+v.ID); oerr == nil {
+					continue // under the first key already
+				}
+				plain, rerr = st.S.Open(b, d+"/"+v.ID)
+			case st.Enc:
+				plain = b
+			case sealed:
+				plain, rerr = st.S.Open(b, d+"/"+v.ID)
+			default:
+				continue
+			}
+			if rerr == nil {
+				var out []byte
+				if out, rerr = st.encode(d, v.ID, plain); rerr == nil {
+					rerr = writeAtomic(path, out)
+				}
+			}
+			if rerr != nil {
+				if err == nil {
+					err = fmt.Errorf("%s/%s: %w", d, v.ID, rerr)
+				}
+				continue
+			}
+			done++
+		}
+	}
+	return done, err
 }

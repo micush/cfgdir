@@ -395,6 +395,7 @@ func (w *WebServer) Handler() http.Handler {
 	mux.HandleFunc("GET /api/backups/settings", w.authed(w.handleBackupSettingsGet))
 	mux.HandleFunc("POST /api/backups/settings", w.authed(w.handleBackupSettingsSet))
 	mux.HandleFunc("POST /api/backups/cred", w.authed(w.handleBackupCred))
+	mux.HandleFunc("POST /api/backups/encrypt", w.authed(w.handleBackupEncrypt))
 	mux.HandleFunc("GET /api/backups/key", w.authed(w.handleBackupKeyGet))
 	mux.HandleFunc("POST /api/backups/key", w.authed(w.handleBackupKey))
 	mux.HandleFunc("GET /api/files/list", w.authed(w.handleFilesList))

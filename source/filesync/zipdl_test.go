@@ -148,3 +148,23 @@ func TestZipRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestZipPlainHook(t *testing.T) {
+	f := zipTestFolder(t, "")
+	zipPut(t, f, "d/sealed.cfg", "SEALED-BYTES")
+	zipPut(t, f, "d/other.txt", "as it is")
+	var buf bytes.Buffer
+	st, err := f.WriteZipPlain(&buf, []string{"d"}, "docs", func(rel string, b []byte) ([]byte, bool) {
+		if rel == "d/sealed.cfg" && string(b) == "SEALED-BYTES" {
+			return []byte("the text that is longer than the sealed bytes"), true
+		}
+		return nil, false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := zipRead(t, buf.Bytes())
+	if got["d/sealed.cfg"] != "the text that is longer than the sealed bytes" || got["d/other.txt"] != "as it is" || st.Files != 2 {
+		t.Fatalf("%v %+v", got, st)
+	}
+}

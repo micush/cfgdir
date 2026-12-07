@@ -268,6 +268,9 @@ func (w *WebServer) handleBackupSettingsSet(rw http.ResponseWriter, r *http.Requ
 		seen[d.Name] = true
 		set.Manual[i] = d
 	}
+	if cur, err := st.LoadSettings(); err == nil {
+		set.EncryptConfigs = cur.EncryptConfigs // changed only by /api/backups/encrypt
+	}
 	if err := st.SaveSettings(set); err != nil {
 		core.JsonError(rw, http.StatusInternalServerError, err.Error())
 		return
@@ -394,6 +397,28 @@ func backupPlain(folder, p string) (b []byte, ok bool) {
 	return b, err == nil
 }
 
+// backupPlainBytes opens a sealed backup that was read from disk (rel is its path in the folder) for the zip download.
+func backupPlainBytes(rel string, raw []byte) ([]byte, bool) {
+	if backup.Svc == nil {
+		return nil, false
+	}
+	segs := strings.Split(rel, "/")
+	n := len(segs)
+	if n < 2 {
+		return nil, false
+	}
+	m := backupFileRE.FindStringSubmatch(segs[n-1])
+	if m == nil {
+		return nil, false
+	}
+	st, err := backup.Svc.Store()
+	if err != nil {
+		return nil, false
+	}
+	b, err := st.S.Open(raw, segs[n-2]+"/"+m[1])
+	return b, err == nil
+}
+
 // Pick is one stored configuration: a device and a version.
 type Pick struct {
 	Device string `json:"device"`
@@ -444,4 +469,26 @@ func (w *WebServer) handleBackupDiffs(rw http.ResponseWriter, r *http.Request, s
 		}
 	}
 	okData(rw, out)
+}
+
+// handleBackupEncrypt turns encryption at rest of the stored configurations on or off for the cluster (it needs a passphrase) and converts
+// what is stored.
+func (w *WebServer) handleBackupEncrypt(rw http.ResponseWriter, r *http.Request, s *core.Session) {
+	svc, _ := backupStore(rw)
+	if svc == nil {
+		return
+	}
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !core.ReadJSON(rw, r, 1<<10, &in) {
+		return
+	}
+	n, err := svc.SetEncrypt(in.On)
+	if err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	files.FdAudit(s, "backup: encryption of the stored configurations %s (%d file(s) converted)", map[bool]string{true: "on", false: "off"}[in.On], n)
+	okData(rw, map[string]int{"converted": n})
 }

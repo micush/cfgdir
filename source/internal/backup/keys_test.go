@@ -171,3 +171,131 @@ func TestUnsealWritesPlainText(t *testing.T) {
 		t.Fatalf("%+v", vs)
 	}
 }
+
+func TestEncryptAtRest(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	a := nodeOn(root, state)
+	if _, err := a.SetEncrypt(true); err == nil {
+		t.Fatal("encryption was turned on without a passphrase")
+	}
+	st, _ := a.Store()
+	cfg1 := []byte("hostname sw1\nenable secret 9 $9$X\n")
+	cfg2 := []byte("hostname sw1\nenable secret 9 $9$Y\n")
+	st.Add("sw1", cfg1, time.Unix(1700000000, 0))
+	if err := a.SetPassphrase("", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	file := func(id string) []byte { b, _ := os.ReadFile(filepath.Join(root, "sw1", id+".cfg")); return b }
+
+	n, err := a.SetEncrypt(true)
+	if err != nil || n != 1 {
+		t.Fatalf("on: %d %v", n, err)
+	}
+	st, _ = a.Store()
+	if !st.Enc {
+		t.Fatal("the store does not know encryption is on")
+	}
+	vs, _ := st.Versions("sw1")
+	if len(vs) != 1 || !IsSealed(file(vs[0].ID)) || strings.Contains(string(file(vs[0].ID)), "hostname") {
+		t.Fatalf("not sealed: %+v", vs)
+	}
+	if vs[0].Hash != Hash(cfg1) || vs[0].Bytes != int64(len(cfg1)) {
+		t.Fatalf("hash or length of the text expected: %+v", vs[0])
+	}
+	if p, err := st.Read("sw1", vs[0].ID); err != nil || string(p) != string(cfg1) {
+		t.Fatalf("read: %v", err)
+	}
+	if again, _ := a.SetEncrypt(true); again != 0 {
+		t.Fatalf("a second run converted %d", again)
+	}
+	// a new version is sealed; the same text again is not stored twice
+	if _, added, err := st.Add("sw1", cfg2, time.Unix(1700000100, 0)); err != nil || !added {
+		t.Fatalf("add: %v %v", added, err)
+	}
+	if _, added, _ := st.Add("sw1", cfg2, time.Unix(1700000200, 0)); added {
+		t.Fatal("the same configuration was stored twice")
+	}
+	vs, _ = st.Versions("sw1")
+	for _, v := range vs {
+		if !IsSealed(file(v.ID)) {
+			t.Fatalf("%s is plain", v.ID)
+		}
+	}
+	// the passphrase is still shown (and so can be changed), and the cluster secret alone does not open a file
+	if ks, _ := a.KeyState(); !ks.Encrypt || ks.Passphrase != "correct horse battery" {
+		t.Fatalf("%+v", ks)
+	}
+	cl, _ := NewSealer([]byte("cluster-secret"))
+	if _, err := cl.Open(file(vs[0].ID), "sw1/"+vs[0].ID); err == nil {
+		t.Fatal("the cluster secret opens a configuration")
+	}
+	// a node without the key cannot read; given the passphrase it can
+	b := nodeOn(root, t.TempDir())
+	if _, err := b.Store(); !errors.Is(err, ErrLocked) {
+		t.Fatalf("locked node: %v", err)
+	}
+	if err := b.Unlock("correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if sb, err := b.Store(); err != nil {
+		t.Fatal(err)
+	} else if p, err := sb.Read("sw1", vs[0].ID); err != nil || len(p) == 0 {
+		t.Fatalf("other node: %v", err)
+	}
+
+	// a new passphrase seals everything again, and it all still reads
+	if err := a.SetPassphrase("correct horse battery", "another long passphrase"); err != nil {
+		t.Fatal(err)
+	}
+	if ks, _ := a.KeyState(); ks.Passphrase != "another long passphrase" {
+		t.Fatalf("the new passphrase is not shown: %q", ks.Passphrase)
+	}
+	st, _ = a.Store()
+	for _, v := range vs {
+		if p, err := st.Read("sw1", v.ID); err != nil || !strings.HasPrefix(string(p), "hostname sw1") {
+			t.Fatalf("after the change: %v", err)
+		}
+	}
+
+	// off: plain again, readable, hashes the same
+	n, err = a.SetEncrypt(false)
+	if err != nil || n != 2 {
+		t.Fatalf("off: %d %v", n, err)
+	}
+	st, _ = a.Store()
+	vs, _ = st.Versions("sw1")
+	if st.Enc || len(vs) != 2 || IsSealed(file(vs[0].ID)) || IsSealed(file(vs[1].ID)) {
+		t.Fatalf("not plain: %+v", vs)
+	}
+	if ks, _ := a.KeyState(); ks.Encrypt {
+		t.Fatal("still marked on")
+	}
+}
+
+func TestEncryptAtRestFinishesAfterInterruption(t *testing.T) {
+	root := t.TempDir()
+	a := nodeOn(root, t.TempDir())
+	st, _ := a.Store()
+	for i := 0; i < 3; i++ {
+		st.Add("d", []byte(fmt.Sprintf("hostname d%d\n", i)), time.Unix(1700000000+int64(i)*100, 0))
+	}
+	a.SetPassphrase("", "correct horse battery")
+	// the setting is on, one file is converted, the rest are not: all read
+	st, _ = a.Store()
+	set, _ := st.LoadSettings()
+	set.EncryptConfigs = true
+	st.SaveSettings(set)
+	st.Enc = true
+	vs, _ := st.Versions("d")
+	raw, _ := os.ReadFile(filepath.Join(root, "d", vs[0].ID+".cfg"))
+	out, _ := st.encode("d", vs[0].ID, raw)
+	writeAtomic(filepath.Join(root, "d", vs[0].ID+".cfg"), out)
+	for _, v := range vs {
+		if p, err := st.Read("d", v.ID); err != nil || len(p) == 0 {
+			t.Fatalf("half converted: %v", err)
+		}
+	}
+	if n, err := a.SetEncrypt(true); err != nil || n != 2 {
+		t.Fatalf("finish: %d %v", n, err)
+	}
+}

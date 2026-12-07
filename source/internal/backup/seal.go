@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -20,6 +21,9 @@ var sealMagic = []byte("CFGDIR1\n")
 // passphrase, which the operator controls and which is in no file.  A Sealer seals with its first key and opens with any of them, so
 // files sealed under the previous key stay readable while they are sealed again.
 type Sealer struct{ keys [][32]byte }
+
+// IsSealed says whether b is a sealed file (it starts with the magic).  A configuration never does.
+func IsSealed(b []byte) bool { return bytes.HasPrefix(b, sealMagic) }
 
 // NewSealer derives the key from the cluster secret.  An empty secret is refused: it would make the key a constant.
 func NewSealer(secret []byte) (*Sealer, error) {

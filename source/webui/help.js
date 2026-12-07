@@ -213,7 +213,7 @@ const CFGDIR_HELP = {
       "How the configurations of your devices are backed up. ConfigDirector works with or without indir. On its own: add the devices under **Devices added here** and make their logins under **Logins**. With indir: add this ConfigDirector to indir (platform `cfgdir`, with a read-write MCP key made here under Configure ▸ MCP as the login's token), tag the devices `backup` there, and indir sends them, with their logins, within minutes and again whenever they change. The two can be mixed. The page has three tabs: **Encryption**, **Devices** and **Logins**. Nothing on this page has a Save button: a field is written when you leave it.",
       ["h", "What you can do here"],
       ["ul", [
-        "Seal the device logins with a passphrase that only you hold. Without one they are sealed with a key from the cluster secret. The configurations themselves are stored as plain text, to be copied back to a device.",
+        "Seal the device logins with a passphrase that only you hold. Without one they are sealed with a key from the cluster secret. The configurations are stored as plain text, to be copied back to a device, unless you turn on Encrypt the stored configurations (it needs a passphrase): they are then sealed on disk and in the synced folder, and still shown as text to signed-in users.",
         "Add devices by hand, and the logins they use. A device added here is backed up within a minute, then by the task below.",
         "Leave some devices out by name, though they are tagged in indir.",
         "The schedule is a task of Operate ▸ Scheduler, **Back up the devices**, every night by default. Change its times there, or add another.",

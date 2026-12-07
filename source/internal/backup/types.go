@@ -17,6 +17,9 @@ type Settings struct {
 	Manual        []Device `json:"manual,omitempty"`         // devices that are not in indir
 	Exclude       []string `json:"exclude,omitempty"`        // device names never backed up
 	Keep          int      `json:"keep,omitempty"`           // how many backups of a device are kept (the newest); 0: all
+	// EncryptConfigs seals the stored configurations (not only the logins) under the passphrase's key.  It is changed only by
+	// Service.SetEncrypt, which also converts what is stored, and needs a passphrase.
+	EncryptConfigs bool `json:"encrypt_configs,omitempty"`
 }
 
 func (s Settings) tag() string {
@@ -67,7 +70,7 @@ type Version struct {
 	ID    string `json:"id"` // "2026-12-05-163857" (before v29 "<unix>-<hash12>")
 	At    int64  `json:"at"`
 	Hash  string `json:"hash"`
-	Bytes int64  `json:"bytes"` // of the sealed file
+	Bytes int64  `json:"bytes"` // of the configuration (not of the file, which is longer when it is sealed)
 }
 
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)

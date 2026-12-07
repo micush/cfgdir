@@ -4,11 +4,25 @@ Newest first. Each release is a whole number. The entries from v1 to v37 are kep
 
 ## Where things are now
 
-- **Backups page** (first entry of the menu): the file browser on the root folder `/`. Backups are in `configs/<device>/<date-time>.cfg`, as plain text; the backups' own files (settings, sealed logins, key) are in `configs/_cfgdir`, which is not listed.
+- **Backups page** (first entry of the menu): the file browser on the root folder `/`. Backups are in `configs/<device>/<date-time>.cfg`, as plain text (sealed if encryption at rest is on); the backups' own files (settings, sealed logins, key) are in `configs/_cfgdir`, which is not listed.
 - **Monitor ▸ Backups** lists the devices, their versions and last result, and has **Back up now**. **Monitor ▸ Files** shows the sync status of the folders.
 - **Configure ▸ Settings ▸ Backups** has three tabs: Encryption, Devices (including devices added by hand) and Logins. The schedule is the task "Back up the devices" in Operate ▸ Scheduler.
 - **Devices** come from indir, are added by hand, or both. **Logins** are always made here.
 - Only the management GUI is served to people. The gateway addresses answer `/mcp` and nothing else.
+
+## [v47] - 2026-12-07 — Optional encryption at rest for the stored configurations
+
+### Added
+- **Encrypt the stored configurations** (Settings ▸ Backups ▸ Encryption). It needs a passphrase. Turning it on seals every stored version, and every new one, with a key made from the passphrase (the same AES-256-GCM seal as the logins); turning it off unseals them. The conversion can be interrupted and run again; both forms are read meanwhile (a sealed file is told by its header). `POST /api/backups/encrypt`.
+- Open, Compare, file and zip downloads and the MCP tools show the text, as before; only the files on disk and in the synced folder are sealed. Versions list the length and hash of the text, so the same configuration is still not stored twice.
+- A new passphrase seals the configurations again with the new key.
+- The passphrase is kept and shown exactly as before, also while this is on, and can be changed on the same page (everything is sealed again).
+
+### Limits
+- The kept passphrase is sealed under the cluster secret, so whoever has the cluster secret and a copy of the synced folder can read the configurations; without the cluster secret a copy of the folder cannot. Each node keeps a key derived from the passphrase in its state directory (needed to back up unattended), so a copy of a running node's whole disk still opens the configurations; a copy of the synced folder alone does not.
+
+### Verified
+- Go tests: on, off, a new version while on, the same text not stored twice, a changed passphrase (still shown), a node without the key refused, an interrupted conversion finished.
 
 ## [v46] - 2026-12-06 — README: backups are plain text, only the logins are sealed
 

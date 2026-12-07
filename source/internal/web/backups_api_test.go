@@ -7,8 +7,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cfgdir/internal/backup"
 	"cfgdir/internal/core"
@@ -159,5 +162,53 @@ func TestBackupPassphraseAPI(t *testing.T) {
 	}
 	if code, _, raw := bcall(t, w.handleBackupOverview, "GET", "/", ""); code != 200 {
 		t.Fatalf("after unlock: %d %s", code, raw)
+	}
+}
+
+func TestBackupEncryptAPI(t *testing.T) {
+	root := t.TempDir()
+	svc := backup.NewService(backup.Env{Root: func() string { return root }, Secret: func() []byte { return []byte("k") }, StateDir: t.TempDir(),
+		Self: func() string { return "n" }, Alive: func() []string { return nil }})
+	backup.Svc = svc
+	defer func() { backup.Svc = nil }()
+	w := &WebServer{}
+	if code, _, _ := bcall(t, w.handleBackupEncrypt, "POST", "/", `{"on":true}`); code != 400 {
+		t.Fatalf("without a passphrase: %d", code)
+	}
+	text := []byte("hostname sw1\nenable secret 9 $9$TOPSECRET\n")
+	st, _ := svc.Store()
+	v, _, err := st.Add("sw1", text, time.Unix(1700000000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, raw := bcall(t, w.handleBackupKey, "POST", "/", `{"action":"set","passphrase":"a long enough phrase"}`); code != 200 {
+		t.Fatalf("set: %d %s", code, raw)
+	}
+	if code, m, raw := bcall(t, w.handleBackupEncrypt, "POST", "/", `{"on":true}`); code != 200 || m["data"].(map[string]any)["converted"] != float64(1) {
+		t.Fatalf("on: %d %s", code, raw)
+	}
+	onDisk, _ := os.ReadFile(filepath.Join(root, "sw1", v.ID+".cfg"))
+	if !backup.IsSealed(onDisk) || strings.Contains(string(onDisk), "TOPSECRET") {
+		t.Fatal("not sealed on disk")
+	}
+	// a settings save from the page does not turn it off
+	if code, _, _ := bcall(t, w.handleBackupSettingsSet, "POST", "/", `{"keep":5}`); code != 200 {
+		t.Fatal("settings")
+	}
+	if set, _ := (&backup.Store{Root: root}).LoadSettings(); !set.EncryptConfigs {
+		t.Fatal("a settings save turned encryption off")
+	}
+	// Open shows the text; the zip holds the text, not the sealed bytes
+	if b, ok := backupPlain("/", "configs/sw1/"+v.ID+".cfg"); !ok || string(b) != string(text) {
+		t.Fatalf("plain: %v %q", ok, b)
+	}
+	if b, ok := backupPlainBytes("sw1/"+v.ID+".cfg", onDisk); !ok || string(b) != string(text) {
+		t.Fatalf("zip: %v %q", ok, b)
+	}
+	if code, _, _ := bcall(t, w.handleBackupEncrypt, "POST", "/", `{"on":false}`); code != 200 {
+		t.Fatal("off")
+	}
+	if onDisk, _ = os.ReadFile(filepath.Join(root, "sw1", v.ID+".cfg")); string(onDisk) != string(text) {
+		t.Fatal("not plain after turning it off")
 	}
 }

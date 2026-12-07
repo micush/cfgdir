@@ -64,12 +64,35 @@ const BackupSettings = (() => {
         }
         fields = [hasPw ? field("Current passphrase", oldPw) : null, field(hasPw ? "New passphrase" : "Passphrase", newPw), field("Again", newPw2)];
       }
+      const enc = !!ks.encrypt;
+      let encBox = null;
+      if (hasPw) {
+        const encOut = msg();
+        const cb = h("input", { type: "checkbox", checked: enc, disabled: ro(), "aria-label": "Encrypt the stored configurations" });
+        cb.addEventListener("change", async () => {
+          cb.disabled = true;
+          say(encOut, cb.checked ? "Sealing the stored configurations…" : "Unsealing the stored configurations…");
+          try {
+            const r = (await api("POST", "/api/backups/encrypt", { on: cb.checked })).data;
+            await load(); await draw();
+            saved(encOut, (cb.checked ? "Sealed " : "Unsealed ") + r.converted + " stored configuration" + (r.converted === 1 ? "." : "s."));
+          } catch (e) { cb.checked = !cb.checked; cb.disabled = ro(); say(encOut, e.message, true); }
+        });
+        encBox = h("div", {},
+          h("label", { class: "f check" }, cb, " Encrypt the stored configurations"),
+          h("p", { class: "hint" }, enc
+            ? "On: the configurations are sealed on disk and in the synced folder with a key made from your passphrase. Open, Compare, downloads and the MCP tools show them as text to signed-in users. The passphrase is shown above and can be changed there; everything is sealed again with the new one. Each node keeps a key derived from it, so it can back up unattended; a new node must be given the passphrase."
+            : "Off: the configurations are stored as plain text, so they can be copied back to a device. Turn it on to seal them on disk and in the synced folder with a key made from your passphrase."),
+          encOut);
+      }
       return card("Encryption",
         h("p", { class: "hint" }, hasPw
-          ? "The device logins are sealed with your passphrase; the configurations are stored as plain text, so they can be copied back to a device. It is shown here, behind the eye (it is kept sealed with the cluster secret). To change it, type the new one in the box. Each node is given it once."
-          : "No passphrase is set: the device logins are sealed with a key from the cluster secret. A passphrase that only you hold seals them with that instead: type it twice. The configurations are stored as plain text either way."),
+          ? (enc ? "The device logins and the configurations are sealed with your passphrase. " : "The device logins are sealed with your passphrase. ")
+            + "It is shown here, behind the eye (it is kept sealed with the cluster secret). To change it, type the new one in the box. Each node is given it once."
+          : "No passphrase is set: the device logins are sealed with a key from the cluster secret, and the configurations are stored as plain text. A passphrase that only you hold seals the logins with that instead, and lets you seal the configurations too: type it twice."),
         h("div", { class: "grid" }, ...fields),
-        out);
+        out,
+        encBox);
     }
 
     function devicesCard() {

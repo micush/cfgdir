@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cfgdir/internal/backup"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -105,7 +106,12 @@ func (w *WebServer) handleFilesZip(rw http.ResponseWriter, r *http.Request, s *c
 	h.Set("Content-Type", "application/zip")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(out+".zip"))
-	st, err := f.F.WriteZip(files.FdDownloadTo(rw, r), names, f.Cfg.ID)
+	st, err := f.F.WriteZipPlain(files.FdDownloadTo(rw, r), names, f.Cfg.ID, func(rel string, raw []byte) ([]byte, bool) {
+		if !backup.IsSealed(raw) {
+			return nil, false
+		}
+		return backupPlainBytes(rel, raw) // a sealed backup goes into the archive as the text it holds
+	})
 	if err != nil {
 		core.Warnf("files: %s: zip for %s stopped: %v", f.Cfg.ID, s.User, err) // the status line is sent: all that is left is to cut the stream
 		panic(http.ErrAbortHandler)

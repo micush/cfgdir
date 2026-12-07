@@ -146,6 +146,7 @@ type KeyState struct {
 	Mode       string `json:"mode"`       // "cluster" (no passphrase set) or "passphrase"
 	Unlocked   bool   `json:"unlocked"`   // this node can open the backups
 	Passphrase string `json:"passphrase"` // what the operator set, so that the page can show it (see keepPassphrase); empty when it is not kept
+	Encrypt    bool   `json:"encrypt"`    // the stored configurations are sealed (SetEncrypt)
 }
 
 // The passphrase is also kept, sealed under the cluster secret, in _cfgdir/pass.enc, so that the page can show it again: the operator
@@ -185,6 +186,9 @@ func (s *Service) KeyState() (KeyState, error) {
 	}
 	k, ok := s.cachedKey()
 	st := KeyState{Mode: "passphrase", Unlocked: ok && kf.Check(k)}
+	if set, err := (&Store{Root: root}).LoadSettings(); err == nil {
+		st.Encrypt = set.EncryptConfigs
+	}
 	if p := s.keptPassphrase(root); p != "" {
 		if _, right := kf.Key(p); right { // not one that was changed on another node since
 			st.Passphrase = p
@@ -253,10 +257,48 @@ func (s *Service) SetPassphrase(old, pass string) error {
 	}
 	s.keepPassphrase(root, pass)
 	st := &Store{Root: root, S: NewSealerKeys(append([][32]byte{nk}, prev...)...)}
+	if set, err := st.LoadSettings(); err == nil {
+		st.Enc = set.EncryptConfigs
+	}
 	return st.Reseal()
 }
 
-// Reseal seals every stored file again under the sealer's first key.  A file that is already under it is left alone.
+// SetEncrypt turns encryption at rest of the configurations on or off for the cluster.  It needs a passphrase (the key is the
+// passphrase's, never the cluster secret's) and a node that has been given it.  The setting is written first, so versions stored from then
+// on are in the new form, and then what is stored is converted; an interruption leaves everything readable, and running it again finishes
+// the job.  The passphrase is kept as before (sealed under the cluster secret, so the page shows it), which means that the cluster secret together with the synced folder opens the configurations.  It returns how many files were converted.
+func (s *Service) SetEncrypt(on bool) (int, error) {
+	root := s.env.Root()
+	if root == "" {
+		return 0, ErrNoFolder
+	}
+	kf, err := loadKeyFile(root)
+	if err != nil {
+		return 0, err
+	}
+	if kf == nil {
+		return 0, errors.New("set a passphrase first: the configurations are sealed under it")
+	}
+	st, err := s.Store() // fails with ErrLocked on a node that has not been given the passphrase
+	if err != nil {
+		return 0, err
+	}
+	set, err := st.LoadSettings()
+	if err != nil {
+		return 0, err
+	}
+	if set.EncryptConfigs != on {
+		set.EncryptConfigs = on
+		if err := st.SaveSettings(set); err != nil {
+			return 0, err
+		}
+	}
+	st.Enc = on
+	st.Unseal()
+	return st.ConvertConfigs()
+}
+
+// Reseal seals the logins, and the configurations when encryption at rest is on, again under the sealer's first key.  A file that is already under it is left alone.
 func (st *Store) Reseal() error {
 	first := NewSealerKeys(st.S.keys[0])
 	var firstErr error
@@ -279,7 +321,10 @@ func (st *Store) Reseal() error {
 			firstErr = err
 		}
 	}
-	st.Unseal() // the configurations are plain text; a version an earlier release sealed is written plain now
+	st.Unseal() // a version named by seconds (an earlier release) is brought up to date
 	redo(st.ctl("creds.enc"), "creds")
+	if _, err := st.ConvertConfigs(); err != nil && firstErr == nil {
+		firstErr = err // sealed under the new key when encryption at rest is on, plain otherwise
+	}
 	return firstErr
 }

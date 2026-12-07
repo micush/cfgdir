@@ -63,14 +63,17 @@ func (s *Service) Store() (*Store, error) {
 		return nil, err
 	}
 	if kf == nil {
-		return &Store{Root: root, S: cl}, nil
+		return &Store{Root: root, S: cl}, nil // no passphrase: the configurations are never sealed
 	}
 	k, ok := s.cachedKey()
 	if !ok || !kf.Check(k) {
 		return nil, ErrLocked
 	}
-	// the cluster key stays as a fallback for a file that was sealed before the passphrase was set and not yet sealed again
-	return &Store{Root: root, S: NewSealerKeys(k, cl.keys[0])}, nil
+	st := &Store{Root: root, S: NewSealerKeys(k, cl.keys[0])} // the cluster key stays as a fallback for a file sealed before the passphrase was set
+	if set, err := (&Store{Root: root}).LoadSettings(); err == nil {
+		st.Enc = set.EncryptConfigs
+	}
+	return st, nil
 }
 
 // owner picks, by rendezvous hashing over the nodes that are up, the node that is to pull a device (key is the device's name) or, with the
