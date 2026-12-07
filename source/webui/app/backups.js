@@ -50,7 +50,7 @@ VIEWS.backups = (() => {
         h("td", {}, x.platform || "–"), h("td", { class: "mono" }, x.address || "–"),
         h("td", { class: "num" }, String(x.versions)),
         h("td", { title: when(x.last_change) }, x.last_change ? ago(x.last_change) : "–"),
-        h("td", {}, x.status && x.status.at ? [h("span", { class: "pill tiny " + (x.status.ok ? "ok" : "bad"), title: x.status.err || "" }, x.status.ok ? "ok" : "failed"), " " + ago(x.status.at)]
+        h("td", {}, x.status && x.status.at ? [h("span", { class: "pill tiny " + (x.status.ok ? "ok" : "bad"), title: x.status.err || "" }, x.status.ok ? "ok" : "failed"), " " + ago(x.status.at), x.status.arc_err ? [" ", h("span", { class: "pill tiny bad", title: x.status.arc_err }, "archive failed")] : null]
           : x.source === "removed" ? h("span", { class: "muted" }, "no longer selected") : h("span", { class: "muted" }, "waiting"))))))));
     fill(body, out);
   }

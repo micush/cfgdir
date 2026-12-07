@@ -801,7 +801,7 @@ const CFGDIR_HELP = {
         "Tick two or more versions to compare them; the differences are marked, and noise such as clocks and counters can be hidden.",
         "Right-click a device ▸ **Back up**, or press **Back up all now** at the top, to run the backup at once instead of waiting for the schedule.",
         "Right-click a version to view or download it.",
-        "For Infoblox and Technitium, **Back up** also takes the platform's own backup file. It takes longer; it appears under the device's **Database archives**.",
+        "For Infoblox and Technitium, **Back up** also takes the platform's own backup file. It takes longer; it appears under the device's **Database archives**. If it fails, the list says **archive failed** and the device's page says why.",
       ]],
       ["note", "The passphrase, indir, the schedule and the logins are set under Configure ▸ Settings ▸ Backups."],
     ],

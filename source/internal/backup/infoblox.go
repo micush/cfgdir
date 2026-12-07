@@ -113,6 +113,10 @@ func highestVersion(vs []string) string {
 }
 
 func (w *wapiClient) do(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	return w.doWith(w.c.HTTP(w.d.Insecure), ctx, method, path, body)
+}
+
+func (w *wapiClient) doWith(cl *http.Client, ctx context.Context, method, path string, body []byte) (int, []byte, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -126,7 +130,7 @@ func (w *wapiClient) do(ctx context.Context, method, path string, body []byte) (
 	if body != nil {
 		rq.Header.Set("Content-Type", "application/json")
 	}
-	rs, err := w.c.HTTP(w.d.Insecure).Do(rq)
+	rs, err := cl.Do(rq)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -231,7 +235,9 @@ func (c *Collector) InfobloxArchive(ctx context.Context, d Device, cr Cred, dst 
 	if err != nil {
 		return 0, err
 	}
-	code, b, err := w.do(ctx, http.MethodPost, "/wapi/v"+w.ver+"/fileop?_function=getgriddata", []byte(`{"type":"BACKUP"}`))
+	long := *c.HTTP(d.Insecure)
+	long.Timeout = 0 // the context bounds it: the appliance writes the backup before it answers, and the download is large
+	code, b, err := w.doWith(&long, ctx, http.MethodPost, "/wapi/v"+w.ver+"/fileop?_function=getgriddata", []byte(`{"type":"BACKUP"}`))
 	if err != nil {
 		return 0, err
 	}
@@ -261,9 +267,9 @@ func (c *Collector) InfobloxArchive(ctx context.Context, d Device, cr Cred, dst 
 		return 0, err
 	}
 	rq.SetBasicAuth(cr.Username, cr.Password)
-	cl := *c.HTTP(d.Insecure)
-	cl.Timeout = 0 // the context bounds it: an archive takes a while
-	rs, err := cl.Do(rq)
+	rq.Header.Set("Content-Type", "application/force-download") // NIOS's file download asks for this, on a GET
+	rq.Header.Set("Accept-Encoding", "identity")                // the file as it is: it is a gzip file, not a compressed answer
+	rs, err := long.Do(rq)
 	if err != nil {
 		return 0, err
 	}

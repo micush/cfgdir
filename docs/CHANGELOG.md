@@ -1,5 +1,19 @@
 # Changelog
 
+## [v58] - 2026-12-07 — Infoblox archive download
+
+### Fixed
+- The Infoblox database archive download did not send `Content-Type: application/force-download`, which Infoblox's download examples send. It does now. The file is also asked for as it is, never to be unpacked on the way.
+- Asking the grid master to make the backup gave up after 3 minutes; it now waits as long as the archive run may (2 hours).
+- A failed archive left the device marked only "ok" in the list. The list now also says "archive failed" (hover for why).
+
+### Verified
+- gofmt, build, vet, race and CGO-off tests pass; cross-builds for amd64, arm64, arm, 386, riscv64.
+- The stand-in grid now refuses a download without the header, and the archive still arrives byte for byte.
+
+### Not verified
+- No real grid master: that the missing header is why the archive never came is not confirmed.
+
 ## [v57] - 2026-12-07 — Back up takes the archive too
 
 ### Changed

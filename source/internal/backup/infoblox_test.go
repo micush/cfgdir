@@ -56,7 +56,12 @@ func newFakeGrid(t *testing.T) *fakeGrid {
 		}
 	}))
 	mux.HandleFunc("/http_direct_file_io/req_1/database.bak", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/force-download" {
+			http.Error(w, "not a file request", http.StatusBadRequest)
+			return
+		}
 		g.downloads.Add(1)
+		w.Header().Set("Content-Encoding", "gzip") // must not be unpacked on the way
 		w.Write(g.archive)
 	}))
 	mux.HandleFunc("/wapi/v2.12.1/", auth(func(w http.ResponseWriter, r *http.Request) {
