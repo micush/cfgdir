@@ -149,7 +149,10 @@ func TestBackupPassphraseAPI(t *testing.T) {
 	if d := m["data"].(map[string]any); d["mode"] != "passphrase" || d["unlocked"] != true {
 		t.Fatalf("%v", m)
 	}
-	// a second node of the same folder is locked: the page gets 423 and says so
+	// a second node of the same folder with no kept copy of the passphrase is locked: the page gets 423 and says so
+	if err := os.Remove(filepath.Join(root, "_cfgdir", "pass.enc")); err != nil {
+		t.Fatal(err)
+	}
 	backup.Svc = mk()
 	code, m, _ := bcall(t, w.handleBackupOverview, "GET", "/", "")
 	if code != 423 || m["locked"] != true {

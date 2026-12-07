@@ -49,7 +49,7 @@ func (s *Service) SetCollector(c *Collector) { s.coll = c }
 
 var ErrNoFolder = errors.New("no backup folder: the root folder \"/\" is missing or paused: see Configure ▸ Folders")
 
-// Store opens the folder.  With a passphrase set it needs this node to have been given it (ErrLocked otherwise).
+// Store opens the folder.  With a passphrase set it needs this node's key (see unlockedKey; ErrLocked otherwise).
 func (s *Service) Store() (*Store, error) {
 	root := s.env.Root()
 	if root == "" {
@@ -66,8 +66,8 @@ func (s *Service) Store() (*Store, error) {
 	if kf == nil {
 		return &Store{Root: root, S: cl}, nil // no passphrase: the configurations are never sealed
 	}
-	k, ok := s.cachedKey()
-	if !ok || !kf.Check(k) {
+	k, ok := s.unlockedKey(root, kf)
+	if !ok {
 		return nil, ErrLocked
 	}
 	st := &Store{Root: root, S: NewSealerKeys(k, cl.keys[0])} // the cluster key stays as a fallback for a file sealed before the passphrase was set

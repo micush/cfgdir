@@ -60,7 +60,7 @@ Every node holds a full copy and fetches blocks from every node that has them. O
 1. Nothing to prepare for the storage: the backups are kept in the folder `configs` of the default synced folder, and reach every node you add (step 5).
 2. Open **Configure ▸ Settings ▸ Backups**. Under **Logins** make a login for each kind of device (user and password, an SSH key, or for FortiOS the REST API key as the token), and under **Devices added here** add each device: name, platform, address and the login's name. No other program is needed.
 3. Or use indir: make an MCP key in indir (Configure ▸ Monitoring ▸ MCP ▸ Keys), tag the devices to back up with `backup` there, and add this ConfigDirector to indir as a `cfgdir` device with a read-write key made under Configure ▸ MCP. indir sends the devices and the names of their logins; make those logins here under **Logins**. The two ways can be mixed.
-4. Recommended: set a passphrase on the same page (12 characters or more). Keep it safe: each other node asks for it once when you open Backups on it.
+4. Recommended: set a passphrase on the same page (12 characters or more). The other nodes of the cluster take it by themselves.
 5. **Back up now** on Monitor ▸ Backups, or wait for the scheduled task (Operate ▸ Scheduler). On the Backups page, `configs` then has a folder per device; select two versions, right-click and choose Diff.
 
 The OpenSSH client (`ssh`) must be installed on the nodes. The first connection to a device learns its host key; a device marked insecure (in indir, or **No check** here) is not checked.

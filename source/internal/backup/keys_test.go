@@ -15,6 +15,38 @@ func nodeOn(root, state string) *Service {
 		Self: func() string { return "n" }, Alive: func() []string { return nil }})
 }
 
+// dropKept takes the kept copy of the passphrase away, as for one set before it was kept.
+func dropKept(t *testing.T, root string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(root, "_cfgdir", "pass.enc")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNodeUnlocksItselfFromTheKeptCopy(t *testing.T) {
+	root := t.TempDir()
+	a, b := nodeOn(root, t.TempDir()), nodeOn(root, t.TempDir())
+	for _, pass := range []string{"first", "second"} { // set, then changed: b follows both times
+		old := ""
+		if pass == "second" {
+			old = "first"
+		}
+		if err := a.SetPassphrase(old, pass); err != nil {
+			t.Fatal(err)
+		}
+		if ks, err := b.KeyState(); err != nil || !ks.Unlocked {
+			t.Fatalf("%s: %+v %v", pass, ks, err)
+		}
+		if _, err := b.Store(); err != nil {
+			t.Fatalf("%s: %v", pass, err)
+		}
+	}
+	dropKept(t, root)
+	if _, err := b.Store(); err != nil {
+		t.Fatalf("the key it kept: %v", err)
+	}
+}
+
 func TestPassphraseLifecycle(t *testing.T) {
 	root := t.TempDir()
 	a := nodeOn(root, t.TempDir())
@@ -60,6 +92,7 @@ func TestPassphraseLifecycle(t *testing.T) {
 	}
 
 	// another node, same folder, no passphrase given yet
+	dropKept(t, root)
 	b := nodeOn(root, t.TempDir())
 	if _, err := b.Store(); !errors.Is(err, ErrLocked) {
 		t.Fatalf("a node without the passphrase must be locked: %v", err)
@@ -89,6 +122,7 @@ func TestPassphraseLifecycle(t *testing.T) {
 	if err := a.SetPassphrase("correct horse battery", "another long phrase"); err != nil {
 		t.Fatal(err)
 	}
+	dropKept(t, root)
 	if _, err := b.Store(); !errors.Is(err, ErrLocked) {
 		t.Fatalf("the other node must be locked after a change: %v", err)
 	}
@@ -230,6 +264,7 @@ func TestEncryptAtRest(t *testing.T) {
 		t.Fatal("the cluster secret opens a configuration")
 	}
 	// a node without the key cannot read; given the passphrase it can
+	dropKept(t, root)
 	b := nodeOn(root, t.TempDir())
 	if _, err := b.Store(); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked node: %v", err)

@@ -18,7 +18,7 @@ import (
 // The passphrase.  The operator may set one, and then the key that seals the backups comes from it and from nothing in the cluster's
 // files.  The folder holds a salt and a verifier (an HMAC of a fixed text under the key), which let a node tell a right passphrase from a
 // wrong one (the passphrase itself is kept apart, in pass.enc, see keepPassphrase).  Each node keeps the key it derived in its own state directory (mode 0600, never in the
-// synced folder), so a restart does not stop the backups; a node that has not been given the passphrase is locked.
+// synced folder), so a restart does not stop the backups.  A node of the cluster takes the passphrase from the kept copy by itself; it is locked only when there is no copy that fits.
 
 const (
 	pbkdfIter     = 600000
@@ -26,7 +26,7 @@ const (
 	keyCacheName  = "backup.key"
 )
 
-// ErrLocked: a passphrase is set and this node has not been given it.
+// ErrLocked: a passphrase is set, and this node has neither been given it nor can take it from the kept copy.
 var ErrLocked = errors.New("locked: the logins are sealed with a passphrase that this node has not been given; enter it on the Backups page")
 
 // KeyFile is _cfgdir/key.json.
@@ -141,6 +141,23 @@ func (s *Service) cacheKey(k [32]byte) error {
 	return os.Rename(tmp, s.cachePath())
 }
 
+// unlockedKey is this node's key for kf: the one it has kept, or else one made from the kept passphrase, which every node of the
+// cluster can open (it is then kept too).  ok is false when neither fits, as just after a change whose copy has not arrived here.
+func (s *Service) unlockedKey(root string, kf *KeyFile) (k [32]byte, ok bool) {
+	if k, ok = s.cachedKey(); ok && kf.Check(k) {
+		return k, true
+	}
+	p := s.keptPassphrase(root)
+	if p == "" {
+		return [32]byte{}, false
+	}
+	if k, ok = kf.Key(p); !ok {
+		return [32]byte{}, false
+	}
+	_ = s.cacheKey(k) // not kept: it is made again the next time
+	return k, true
+}
+
 // KeyState is what the pages show.
 type KeyState struct {
 	Mode       string `json:"mode"`       // "cluster" (no passphrase set) or "passphrase"
@@ -184,8 +201,8 @@ func (s *Service) KeyState() (KeyState, error) {
 	if kf == nil {
 		return KeyState{Mode: "cluster", Unlocked: true}, nil
 	}
-	k, ok := s.cachedKey()
-	st := KeyState{Mode: "passphrase", Unlocked: ok && kf.Check(k)}
+	_, ok := s.unlockedKey(root, kf)
+	st := KeyState{Mode: "passphrase", Unlocked: ok}
 	if set, err := (&Store{Root: root}).LoadSettings(); err == nil {
 		st.Encrypt = set.EncryptConfigs
 	}

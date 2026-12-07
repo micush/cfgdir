@@ -1,5 +1,28 @@
 # Changelog
 
+## [v55] - 2026-12-07 — Nodes unlock themselves
+
+### Changed
+- A node no longer asks for the passphrase when it can read the copy the cluster already keeps (`_cfgdir/pass.enc`, sealed under the cluster secret): it makes its key from it and keeps it, also after the passphrase is changed on another node. Joining the cluster is now enough to open the device logins and sealed configurations. Anyone with the cluster secret and the folder could already read that copy.
+- The prompt remains for a node with no copy that fits: a passphrase set before the copy was kept, or a change whose files have not all arrived yet.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub), `node --check` on the changed scripts. New test: a second node unlocks itself after the passphrase is set and after it is changed; the locked cases now remove the kept copy first.
+
+### Not verified
+- Not tried on a running cluster.
+
+## [v54] - 2026-12-07 — A locked node can be unlocked from Settings ▸ Backups
+
+### Fixed
+- On a node that had not been given the passphrase, Configure ▸ Settings ▸ Backups showed only the error "enter it on the Backups page", with no box to enter it in (the box was on the main Backups page only). The tab now has the box and an Unlock button, and shows the settings once the passphrase is accepted.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub). A jsdom test of the tab against a stand-in API: the box on a locked node, a wrong passphrase refused, the three tabs after the right one.
+
+### Not verified
+- Not tried against a running daemon in a real browser.
+
 ## [v53] - 2026-12-07 — Upload from URL cannot reach the node itself; TSIG key-file path
 
 ### Fixed

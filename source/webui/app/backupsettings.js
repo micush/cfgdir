@@ -13,8 +13,24 @@ const BackupSettings = (() => {
     const say = (box, text, bad) => { box.textContent = text; box.className = "notice" + (bad ? " bad" : ""); };
     const card = (title, ...kids) => section(title, ...kids);
 
+    // this node has not been given the passphrase: nothing here can be read until it is, so ask for it here
+    function showUnlock() {
+      const pw = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Passphrase" }), err = msg();
+      const go = async () => {
+        try { await api("POST", "/api/backups/key", { action: "unlock", passphrase: pw.value }); } catch (e) { say(err, e.message, true); return; }
+        d = null;
+        await draw();
+      };
+      pw.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+      clear(root).append(h("p", {}, ro() ? "A read-only account cannot unlock a node." : "This node needs the backup passphrase, once."),   // not fill(): pw and err are read back
+        h("div", { class: "toolbar" }, pw, ro() ? null : h("button", { class: "btn primary", type: "button", onclick: go }, "Unlock")), err);
+    }
+
     async function load() {
-      try { d = (await api("GET", "/api/backups/settings")).data; } catch (e) { fill(root, h("p", { class: "notice bad", role: "alert" }, e.message)); return false; }
+      try { d = (await api("GET", "/api/backups/settings")).data; } catch (e) {
+        if (e.status === 423) showUnlock(); else fill(root, h("p", { class: "notice bad", role: "alert" }, e.message));
+        return false;
+      }
       try { ks = (await api("GET", "/api/backups/key")).data; } catch (_) { /* the card then offers to set one */ }
       return true;
     }
@@ -81,14 +97,14 @@ const BackupSettings = (() => {
         encBox = h("div", {},
           h("label", { class: "f check" }, cb, " Encrypt the stored configurations"),
           h("p", { class: "hint" }, enc
-            ? "On: the configurations are sealed on disk and in the synced folder with a key made from your passphrase. Open, Compare, downloads and the MCP tools show them as text to signed-in users. The passphrase is shown above and can be changed there; everything is sealed again with the new one. Each node keeps a key derived from it, so it can back up unattended; a new node must be given the passphrase."
+            ? "On: the configurations are sealed on disk and in the synced folder with a key made from your passphrase. Open, Compare, downloads and the MCP tools show them as text to signed-in users. The passphrase is shown above and can be changed there; everything is sealed again with the new one. Each node keeps a key derived from it, so it can back up unattended; a new node of the cluster takes it by itself."
             : "Off: the configurations are stored as plain text, so they can be copied back to a device. Turn it on to seal them on disk and in the synced folder with a key made from your passphrase."),
           encOut);
       }
       return card("Encryption",
         h("p", { class: "hint" }, hasPw
           ? (enc ? "The device logins and the configurations are sealed with your passphrase. " : "The device logins are sealed with your passphrase. ")
-            + "It is shown here, behind the eye (it is kept sealed with the cluster secret). To change it, type the new one in the box. Each node is given it once."
+            + "It is shown here, behind the eye (it is kept sealed with the cluster secret). To change it, type the new one in the box. The other nodes of the cluster take it by themselves."
           : "No passphrase is set: the device logins are sealed with a key from the cluster secret, and the configurations are stored as plain text. A passphrase that only you hold seals the logins with that instead, and lets you seal the configurations too: type it twice."),
         h("div", { class: "grid" }, ...fields),
         out,

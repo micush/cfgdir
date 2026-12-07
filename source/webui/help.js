@@ -220,7 +220,7 @@ const CFGDIR_HELP = {
       ]],
       ["h", "Fields"],
       ["fields", [
-        ["Passphrase", "Any passphrase of at least one character, typed twice. It is set when you leave the second box, and is shown in the box afterwards (the eye reveals it); it is kept sealed with the cluster secret. Each node is asked for it once. To change it, type the new one in the box; everything is sealed again."],
+        ["Passphrase", "Any passphrase of at least one character, typed twice. It is set when you leave the second box, and is shown in the box afterwards (the eye reveals it); it is kept sealed with the cluster secret. The nodes of the cluster take it from that copy by themselves; a node asks for it only if it has no copy that fits. To change it, type the new one in the box; everything is sealed again."],
         ["Backups to keep", "How many backups of each device are kept, the newest. Empty keeps all of them. When a new backup is stored, the older ones beyond this number are deleted (nothing is deleted when you change the number, only at the next backup)."],
         ["Never back up", "Names of devices to leave out, separated by commas."],
         ["Devices at once", "How many devices one node backs up at the same time (1 to 64, empty is 8)."],
