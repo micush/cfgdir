@@ -282,3 +282,14 @@ func (c *Collector) InfobloxArchive(ctx context.Context, d Device, cr Cred, dst 
 	}
 	return n, nil
 }
+
+// Archive takes the platform's database archive and writes it to dst.
+func (c *Collector) Archive(ctx context.Context, d Device, cr Cred, dst io.Writer) (int64, error) {
+	switch strings.ToLower(d.Platform) {
+	case "infoblox":
+		return c.InfobloxArchive(ctx, d, cr, dst)
+	case "technitium":
+		return c.TechnitiumArchive(ctx, d, cr, dst)
+	}
+	return 0, fmt.Errorf("no database archive for platform %q", d.Platform)
+}

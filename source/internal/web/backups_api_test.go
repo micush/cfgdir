@@ -249,7 +249,7 @@ func TestBackupArchiveSealedDownloadAndZip(t *testing.T) {
 	}
 	st, _ := svc.Store()
 	data := append([]byte{0x1f, 0x8b}, make([]byte, 2<<20)...)
-	a, _, err := st.AddArchive("gm1", bytes.NewReader(data), time.Unix(1700000000, 0))
+	a, _, err := st.AddArchive("gm1", bytes.NewReader(data), time.Unix(1700000000, 0), ".tar.gz")
 	if err != nil {
 		t.Fatal(err)
 	}

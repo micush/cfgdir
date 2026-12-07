@@ -301,7 +301,18 @@ func (s *Service) run(ctx context.Context, st *Store, d Device, archive bool) Re
 	return res
 }
 
-func hasArchive(platform string) bool { return strings.EqualFold(platform, "infoblox") }
+// platforms with a database archive, and the kind of file it is
+func archiveExtOf(platform string) string {
+	switch strings.ToLower(platform) {
+	case "infoblox":
+		return ".tar.gz"
+	case "technitium":
+		return ".zip"
+	}
+	return ""
+}
+
+func hasArchive(platform string) bool { return archiveExtOf(platform) != "" }
 
 // takeArchive takes the device's database archive and stores it, recording the outcome in stt.  It is its own try: a failed archive
 // does not make the text backup that was just taken a failure.
@@ -311,10 +322,10 @@ func (s *Service) takeArchive(ctx context.Context, st *Store, d Device, cr Cred,
 	defer cancel()
 	pr, pw := io.Pipe()
 	go func() {
-		_, err := s.coll.InfobloxArchive(actx, d, cr, pw)
+		_, err := s.coll.Archive(actx, d, cr, pw)
 		pw.CloseWithError(err) // nil: a normal end
 	}()
-	_, _, err := st.AddArchive(d.Name, pr, s.env.Now())
+	_, _, err := st.AddArchive(d.Name, pr, s.env.Now(), archiveExtOf(d.Platform))
 	pr.CloseWithError(err) // the download stops if storing it failed
 	if err != nil {
 		stt.ArcErr = err.Error()

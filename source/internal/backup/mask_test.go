@@ -52,3 +52,11 @@ func TestMaskInfobloxJSON(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestMaskTechnitiumSettings(t *testing.T) {
+	in := "### settings\n{\n  \"dnsServerDomain\": \"dns1.example.com\",\n  \"tsigKeys\": [\n    {\n      \"keyName\": \"k1\",\n      \"sharedSecret\": \"TOPSECRET==\"\n    }\n  ],\n  \"webServiceTlsCertificatePassword\": \"hunter2\"\n}\n"
+	out := string(Mask([]byte(in)))
+	if strings.Contains(out, "TOPSECRET") || strings.Contains(out, "hunter2") || !strings.Contains(out, "dns1.example.com") || !strings.Contains(out, `"sharedSecret": "<hidden>"`) {
+		t.Fatal(out)
+	}
+}

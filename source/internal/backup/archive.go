@@ -19,10 +19,38 @@ import (
 type Archive struct {
 	ID    string `json:"id"`
 	At    int64  `json:"at"`
+	Ext   string `json:"ext"`   // ".tar.gz" or ".zip"
 	Bytes int64  `json:"bytes"` // on disk (a little more than the archive when it is sealed)
 }
 
-const archiveExt = ".tar.gz"
+// archiveExts are the kinds of file an archive is: an Infoblox grid backup is a gzip file, a Technitium one a zip.
+var archiveExts = []string{".tar.gz", ".zip"}
+
+func cutArchiveExt(file string) (id, ext string, ok bool) {
+	for _, e := range archiveExts {
+		if id, ok := strings.CutSuffix(file, e); ok {
+			return id, e, true
+		}
+	}
+	return "", "", false
+}
+
+// archivePath is the file of an archive that exists, whichever kind it is.
+func (st *Store) archivePath(name, id string) (string, string, error) {
+	d, err := st.archiveDir(name)
+	if err != nil {
+		return "", "", err
+	}
+	if !ValidID(id) {
+		return "", "", fmt.Errorf("%q is not an archive", id)
+	}
+	for _, e := range archiveExts {
+		if _, err := os.Stat(filepath.Join(d, id+e)); err == nil {
+			return filepath.Join(d, id+e), e, nil
+		}
+	}
+	return "", "", os.ErrNotExist
+}
 
 func (st *Store) archiveDir(name string) (string, error) {
 	d, err := st.devDir(name)
@@ -41,11 +69,11 @@ func (st *Store) Archives(name string) []Archive {
 	es, _ := os.ReadDir(d)
 	var out []Archive
 	for _, e := range es {
-		id, ok := strings.CutSuffix(e.Name(), archiveExt)
+		id, ext, ok := cutArchiveExt(e.Name())
 		if !ok || !ValidID(id) || e.IsDir() {
 			continue
 		}
-		a := Archive{ID: id, At: IDTime(id)}
+		a := Archive{ID: id, At: IDTime(id), Ext: ext}
 		if fi, err := e.Info(); err == nil {
 			a.Bytes = fi.Size()
 		}
@@ -57,7 +85,7 @@ func (st *Store) Archives(name string) []Archive {
 
 // AddArchive stores what src delivers as the archive taken at now.  It is written under a temporary name and renamed when whole, so a
 // cut download leaves nothing that looks like an archive.  It returns how many bytes src gave.
-func (st *Store) AddArchive(name string, src io.Reader, now time.Time) (Archive, int64, error) {
+func (st *Store) AddArchive(name string, src io.Reader, now time.Time, ext string) (Archive, int64, error) {
 	d, err := st.archiveDir(name)
 	if err != nil {
 		return Archive{}, 0, err
@@ -66,7 +94,7 @@ func (st *Store) AddArchive(name string, src io.Reader, now time.Time) (Archive,
 		return Archive{}, 0, err
 	}
 	id := IDOf(now)
-	final := filepath.Join(d, id+archiveExt)
+	final := filepath.Join(d, id+ext)
 	tmp, err := os.CreateTemp(d, ".tmp-*")
 	if err != nil {
 		return Archive{}, 0, err
@@ -97,19 +125,16 @@ func (st *Store) AddArchive(name string, src io.Reader, now time.Time) (Archive,
 	if err := os.Rename(tmp.Name(), final); err != nil {
 		return Archive{}, 0, err
 	}
-	return Archive{ID: id, At: now.Unix(), Bytes: cw.n}, cr.n, nil
+	return Archive{ID: id, At: now.Unix(), Ext: ext, Bytes: cw.n}, cr.n, nil
 }
 
 // OpenArchive opens one for reading, opened (not sealed) whichever way it was stored.
 func (st *Store) OpenArchive(name, id string) (io.ReadCloser, error) {
-	d, err := st.archiveDir(name)
+	p, _, err := st.archivePath(name, id)
 	if err != nil {
 		return nil, err
 	}
-	if !ValidID(id) {
-		return nil, fmt.Errorf("%q is not an archive", id)
-	}
-	f, err := os.Open(filepath.Join(d, id+archiveExt))
+	f, err := os.Open(p)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +170,7 @@ func (st *Store) PruneArchives(name string, keep int) int {
 	}
 	n := 0
 	for _, a := range as[:len(as)-keep] {
-		if os.Remove(filepath.Join(d, a.ID+archiveExt)) == nil {
+		if os.Remove(filepath.Join(d, a.ID+a.Ext)) == nil {
 			n++
 		}
 	}
@@ -165,7 +190,7 @@ func (st *Store) ConvertArchives() (int, error) {
 	for _, dev := range st.Devices() {
 		d, _ := st.archiveDir(dev)
 		for _, a := range st.Archives(dev) {
-			p := filepath.Join(d, a.ID+archiveExt)
+			p := filepath.Join(d, a.ID+a.Ext)
 			head := make([]byte, len(streamMagic))
 			f, err := os.Open(p)
 			if err != nil {

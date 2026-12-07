@@ -99,7 +99,7 @@ const BackupSettings = (() => {
       const s = d.settings;
       excl = h("input", { type: "text", value: (s.exclude || []).join(", "), placeholder: "names, comma separated", disabled: ro() });
       const keep = h("input", { type: "number", min: "1", step: "1", value: s.keep ? String(s.keep) : "", placeholder: "all", disabled: ro() });
-      const arc = h("select", { "aria-label": "Take an Infoblox database archive", disabled: ro() },
+      const arc = h("select", { "aria-label": "Take the backup archive", disabled: ro() },
         [["1", "Every day"], ["3", "Every 3 days"], ["7", "Every week"], ["14", "Every 2 weeks"], ["30", "Every 30 days"], ["-1", "Never"]]
           .map(([v, l]) => h("option", { value: v, selected: v === String(s.archive_days || 7) }, l)));
       const arck = h("input", { type: "number", min: "1", step: "1", value: s.archive_keep ? String(s.archive_keep) : "", placeholder: "4", disabled: ro() });
@@ -121,10 +121,10 @@ const BackupSettings = (() => {
       return card("Devices",
         h("div", { class: "grid" }, field("Backups to keep", keep, "Newest of each. Empty: all."), field("Never back up", excl, "Names, comma separated.")),
         h("div", { class: "grid" }, field("Devices at once", par, "How many a node backs up at the same time. Empty: 8.")),
-        h("h3", {}, "Infoblox"),
-        h("div", { class: "grid" }, field("Database archive", arc, "The grid's own backup, to restore from."),
+        h("h3", {}, "Infoblox and Technitium"),
+        h("div", { class: "grid" }, field("Backup archive", arc, "The platform's own backup, to restore from."),
           field("Archives kept", arck, "Newest of each. Empty: 4.")),
-        h("label", { class: "f check" }, norec, " Leave the DNS records out of the export (the archive has them)"),
+        h("label", { class: "f check" }, norec, " Leave the DNS records out of the Infoblox export (the archive has them)"),
         out);
     }
 

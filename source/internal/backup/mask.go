@@ -35,7 +35,7 @@ func Mask(b []byte) []byte {
 			lines[i] = ""
 			continue
 		}
-		if strings.HasPrefix(t, "{\"") {
+		if strings.HasPrefix(t, "{\"") || (strings.HasPrefix(t, "\"") && strings.Contains(t, "\":")) { // a line of JSON
 			lines[i] = jsonSecret.ReplaceAllString(l, `${1}"<hidden>"`)
 			continue
 		}

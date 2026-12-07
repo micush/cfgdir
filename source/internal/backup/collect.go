@@ -22,16 +22,17 @@ import (
 
 // cliCommands are the platforms whose full configuration is one command over SSH.
 var cliCommands = map[string]string{
-	"iosxe":    "show running-config",
-	"ios":      "show running-config",
-	"nxos":     "show running-config",
-	"eos":      "show running-config",
-	"aoscx":    "show running-config",
-	"junos":    "show configuration",
-	"fortios":  "",                            // by the API, see fortios
-	"panos":    "",                            // by the API, see panos
-	"bigip":    "tmsh -q show running-config", // over SSH, see bigip (a login whose shell is tmsh takes it without the "tmsh -q")
-	"infoblox": "",                            // by the WAPI, see infoblox.go: a readable export of the objects, and the database archive separately
+	"iosxe":      "show running-config",
+	"ios":        "show running-config",
+	"nxos":       "show running-config",
+	"eos":        "show running-config",
+	"aoscx":      "show running-config",
+	"junos":      "show configuration",
+	"fortios":    "",                            // by the API, see fortios
+	"panos":      "",                            // by the API, see panos
+	"bigip":      "tmsh -q show running-config", // over SSH, see bigip (a login whose shell is tmsh takes it without the "tmsh -q")
+	"technitium": "",                            // by the HTTP API, see technitium.go
+	"infoblox":   "",                            // by the WAPI, see infoblox.go: a readable export of the objects, and the database archive separately
 }
 
 // Supported says whether a platform has a collector.
@@ -99,6 +100,8 @@ func (c *Collector) Collect(ctx context.Context, d Device, cr Cred) ([]byte, err
 		out, err = c.panos(ctx, d, cr)
 	case "bigip":
 		out, err = c.bigip(ctx, d, cr)
+	case "technitium":
+		out, err = c.technitium(ctx, d, cr)
 	case "infoblox":
 		out, err = c.infoblox(ctx, d, cr, d.NoRecords)
 	default:
@@ -127,6 +130,10 @@ func checkConfig(platform string, b []byte) error {
 	case "panos": // the API answers errors as <response status="error">, and a login page as HTML
 		if !strings.Contains(s, "<config") || strings.Contains(first, `status="error"`) {
 			return fmt.Errorf("the answer is not a configuration: %.120q", s)
+		}
+	case "technitium":
+		if !strings.Contains(s, "### settings\n") {
+			return fmt.Errorf("the answer is not a Technitium export: %.120q", s)
 		}
 	case "infoblox":
 		if !strings.Contains(s, "### grid\n") {

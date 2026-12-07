@@ -1,5 +1,19 @@
 # Changelog
 
+## [v53] - 2026-12-07 — Upload from URL cannot reach the node itself; TSIG key-file path
+
+### Fixed
+- Upload from URL blocked loopback and link-local addresses but not the node's own interface addresses, so a URL with one of them reached the node's own services. Every interface address (gateway and anycast addresses too) is now refused, and so is the AWS IPv6 metadata address `fd00:ec2::254`. Other private network addresses are still allowed.
+
+### Changed
+- A TSIG key-file path with `..` anywhere in it (or a NUL) is refused, when the setting is saved and when the key is read (CodeQL path-expression alert).
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub), `node --check webui/help.js`. New tests for the blocked addresses and the key-file path.
+
+### Not verified
+- CodeQL was not run here. The network-request alert is expected to stay: fetching a typed address is the feature, and the check is made when connecting. No live fetch from a running node.
+
 Newest first. Each release is a whole number. The entries from v1 to v37 are kept as they were written; where a later release moved something, the summary below says where it is now.
 
 ## Where things are now
@@ -9,6 +23,23 @@ Newest first. Each release is a whole number. The entries from v1 to v37 are kep
 - **Configure ▸ Settings ▸ Backups** has three tabs: Encryption, Devices (including devices added by hand) and Logins. The schedule is the task "Back up the devices" in Operate ▸ Scheduler.
 - **Devices** come from indir, are added by hand, or both. **Logins** are always made here.
 - Only the management GUI is served to people. The gateway addresses answer `/mcp` and nothing else.
+
+## [v52] - 2026-12-07 — Technitium DNS Server
+
+### Added
+- Platform **technitium**, through the server's HTTP API. Each run stores a readable record: settings (sorted, indented JSON, without the start-up time that changes by itself), every zone as an RFC 1035 zone file (zones listed a page at a time, in order, with type and disabled; a zone that cannot be exported is noted), the block and allow lists, the DHCP scopes, and the installed apps by name and version. Secrets in it (TSIG shared secrets, passwords) are hidden in the MCP and Compare views.
+- The server's own **backup zip** (`settings/backup`: authentication, cluster, web service, DNS and log settings, zones, allowed and blocked zones, apps, DHCP scopes; not the statistics, the query logs or the block list files), taken, kept, listed, downloaded and sealed exactly as the Infoblox archive (same settings: every week, 4 kept). Archives are now `.tar.gz` or `.zip` by platform.
+- The login is an API token or a user name and a password (a session is opened for the run and closed again). Requests are POSTs with the parameters in the body, so the token is never in a URL. Port 5380 is plain HTTP, any other port (default 53443) HTTPS.
+
+### Changed
+- Settings ▸ Backups ▸ Devices: the archive settings are now headed "Infoblox and Technitium" and apply to both.
+
+### Limits
+- Written from Technitium's API documentation and tested against a simulated server only. The backup call needs the account to have Settings: Delete, as Technitium requires. Port 5380 sends the token and the backup in clear.
+
+### Verified
+- In a browser against a fake Technitium server: the record is stored, the archive is taken, listed and downloaded as a `.zip`.
+- Go tests: the record (paging, order, a refused zone, nothing that changes by itself, repeatable), a token and a session login (opened once, closed once, the token only in the body), a wrong password and a wrong token, the archive (stored as `.zip`, sealed and read back, a refusal kept as the archive error while the text backup stands), masking of indented JSON.
 
 ## [v51] - 2026-12-07 — Infoblox
 

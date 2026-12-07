@@ -448,9 +448,9 @@ func backupZipPlain(rel string, fh *os.File, size int64) (io.Reader, bool) {
 	return nil, false
 }
 
-var backupArchiveRE = regexp.MustCompile(`^(\d{4}-\d\d-\d\d-\d{6})\.tar\.gz$`)
+var backupArchiveRE = regexp.MustCompile(`^(\d{4}-\d\d-\d\d-\d{6})\.(?:tar\.gz|zip)$`)
 
-// backupArchive opens a database archive that the file browser asks for (configs/<device>/archive/<id>.tar.gz), opened if it is sealed.
+// backupArchive opens a database archive that the file browser asks for (configs/<device>/archive/<id>.tar.gz or .zip), opened if it is sealed.
 func backupArchive(p string) (io.ReadCloser, bool) {
 	if backup.Svc == nil {
 		return nil, false
@@ -581,6 +581,12 @@ func (w *WebServer) handleBackupArchiveGet(rw http.ResponseWriter, r *http.Reque
 	rw = files.FdDownloadTo(rw, r)
 	rw.Header().Set("Content-Type", "application/octet-stream")
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	rw.Header().Set("Content-Disposition", `attachment; filename="`+dev+"-"+id+`.tar.gz"`)
+	ext := ".tar.gz"
+	for _, a := range st.Archives(dev) {
+		if a.ID == id {
+			ext = a.Ext
+		}
+	}
+	rw.Header().Set("Content-Disposition", `attachment; filename="`+dev+"-"+id+ext+`"`)
 	io.Copy(rw, rc)
 }

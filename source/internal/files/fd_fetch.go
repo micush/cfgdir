@@ -18,16 +18,38 @@ import (
 )
 
 // Upload from URL: the node fetches a file from a web address into the folder the person is in.  Only http and https; the address the
-// connection really goes to (after the name is resolved, and after every redirect) must not be this host or a link-local address, so a
-// pasted URL cannot be used to reach what only the node itself can (its own services, a cloud metadata address).  Private network
-// addresses are allowed: fetching from a server on the same network is the point.
+// connection really goes to (after the name is resolved, and after every redirect) must not be this host (loopback, or an address of
+// any of its interfaces) or a link-local address, so a pasted URL cannot be used to reach what only the node itself can (its own
+// services, a cloud metadata address).  Other private network addresses are allowed: fetching from a server on the same network is
+// the point.
 
 const fdFetchMaxRedirects = 5
 
 // fdFetchBlocked says whether the node refuses to connect to ip.  A variable so that a test can reach a server on loopback.
 var FdFetchBlocked = func(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast()
+	ip = ip.Unmap().WithZone("")
+	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() ||
+		ip == fdMetadata6 || fdOwnAddr(ip)
+}
+
+// fdMetadata6 is the cloud metadata address that is not link-local (AWS, over IPv6).
+var fdMetadata6 = netip.MustParseAddr("fd00:ec2::254")
+
+// fdOwnAddr says whether ip is on one of this host's interfaces (the gateway and anycast addresses it holds included).  When they
+// cannot be read, every address counts as its own: nothing is fetched.
+func fdOwnAddr(ip netip.Addr) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func FdFetchClient() *http.Client {

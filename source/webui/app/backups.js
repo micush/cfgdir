@@ -114,9 +114,9 @@ VIEWS.backups = (() => {
       cmpOut,
       archiveBox());
   }
-  // Infoblox: the grid database archive, which the platform can restore from (the versions above are a readable record only)
+  // Infoblox and Technitium: the platform's own backup file, which it can restore from (the versions above are a readable record only)
   function archiveBox() {
-    if (!devInfo || (devInfo.platform || "").toLowerCase() !== "infoblox") return null;
+    if (!devInfo || !["infoblox", "technitium"].includes((devInfo.platform || "").toLowerCase())) return null;
     const out = h("span", { class: "muted" });
     const go = h("button", { class: "btn small", type: "button", onclick: async () => {
       go.disabled = true;
@@ -125,11 +125,11 @@ VIEWS.backups = (() => {
     } }, "Archive the database now");
     return h("div", { class: "arch" },
       h("h3", {}, "Database archives"),
-      h("p", { class: "hint" }, "The versions above are a readable record of the objects. An archive is the grid's own backup, the one to restore from; it is taken on the schedule in Settings ▸ Backups ▸ Devices."),
+      h("p", { class: "hint" }, "The versions above are a readable record. An archive is the platform's own backup, the one to restore from; it is taken on the schedule in Settings ▸ Backups ▸ Devices."),
       archives.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
         h("thead", {}, h("tr", {}, [h("th", {}, "Taken"), h("th", { class: "num" }, "Stored size"), h("th", {})])),
         h("tbody", {}, archives.map((a) => h("tr", {}, h("td", {}, when(a.at)), h("td", { class: "num" }, size(a.bytes)),
-          h("td", {}, h("a", { class: "btn small", href: route("/api/backups/archive?device=" + encodeURIComponent(dev) + "&id=" + a.id), download: dev + "-" + a.id + ".tar.gz" }, "Download"))))))) : note("No archive yet."),
+          h("td", {}, h("a", { class: "btn small", href: route("/api/backups/archive?device=" + encodeURIComponent(dev) + "&id=" + a.id), download: dev + "-" + a.id + (a.ext || ".tar.gz") }, "Download"))))))) : note("No archive yet."),
       readOnly() ? null : h("div", { class: "toolbar" }, go, out));
   }
   let cmpOut;

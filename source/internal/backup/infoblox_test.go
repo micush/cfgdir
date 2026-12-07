@@ -183,7 +183,7 @@ func TestInfobloxArchiveStoredAndSealed(t *testing.T) {
 	set0.ArchiveDays = 1
 	st.SaveSettings(set0)
 	for _, x := range st.Archives("gm1") { // make the newest look old
-		os.Rename(root+"/gm1/archive/"+x.ID+archiveExt, root+"/gm1/archive/2020-01-01-000000"+archiveExt)
+		os.Rename(root+"/gm1/archive/"+x.ID+".tar.gz", root+"/gm1/archive/2020-01-01-000000"+".tar.gz")
 	}
 	a.RunNow(context.Background(), []string{"gm1"})
 	if g.downloads.Load() != 1 {
@@ -201,7 +201,7 @@ func TestInfobloxArchiveStoredAndSealed(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ = a.Store()
-	raw := readFileT(t, root+"/gm1/archive/"+as[0].ID+archiveExt)
+	raw := readFileT(t, root+"/gm1/archive/"+as[0].ID+".tar.gz")
 	if !IsSealedStream(raw) || bytes.Contains(raw, []byte("DBDBDBDB")) {
 		t.Fatal("the archive is not sealed")
 	}
@@ -235,7 +235,7 @@ func TestInfobloxArchiveStoredAndSealed(t *testing.T) {
 	}
 	waitFor(t, func() bool { return len(st.Archives("gm1")) == 2 })
 	for _, x := range st.Archives("gm1") {
-		if !IsSealedStream(readFileT(t, root+"/gm1/archive/"+x.ID+archiveExt)[:9]) {
+		if !IsSealedStream(readFileT(t, root+"/gm1/archive/"+x.ID+".tar.gz")[:9]) {
 			t.Fatalf("%s is plain", x.ID)
 		}
 	}
@@ -244,7 +244,7 @@ func TestInfobloxArchiveStoredAndSealed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, x := range st.Archives("gm1") {
-		if IsSealedStream(readFileT(t, root+"/gm1/archive/"+x.ID+archiveExt)[:9]) {
+		if IsSealedStream(readFileT(t, root+"/gm1/archive/"+x.ID+".tar.gz")[:9]) {
 			t.Fatalf("%s is still sealed", x.ID)
 		}
 	}
@@ -353,4 +353,216 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	t.Fatal("timed out")
+}
+
+// a pretend Technitium DNS Server
+type fakeTech struct {
+	srv        *httptest.Server
+	backup     []byte
+	logins     atomic.Int32
+	logouts    atomic.Int32
+	sawToken   atomic.Value
+	failZone   string
+	needDelete bool
+}
+
+func newFakeTech(t *testing.T) *fakeTech {
+	g := &fakeTech{backup: append([]byte("PK\x03\x04"), bytes.Repeat([]byte("Z"), 2<<20)...)}
+	mux := http.NewServeMux()
+	j := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+	}
+	guard := func(h func(w http.ResponseWriter, r *http.Request)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.URL.RawQuery != "" {
+				j(w, map[string]any{"status": "error", "errorMessage": "this test server wants POST with the parameters in the body"})
+				return
+			}
+			r.ParseForm()
+			if tk := r.PostForm.Get("token"); tk != "API-TOKEN" && tk != "SESSION-TOKEN" {
+				j(w, map[string]any{"status": "invalid-token", "errorMessage": "Invalid token or session expired."})
+				return
+			}
+			g.sawToken.Store(r.PostForm.Get("token"))
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("/api/user/login", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		if r.PostForm.Get("user") != "admin" || r.PostForm.Get("pass") != "pw" {
+			j(w, map[string]any{"status": "error", "errorMessage": "Invalid username or password for user: admin"})
+			return
+		}
+		g.logins.Add(1)
+		j(w, map[string]any{"status": "ok", "username": "admin", "token": "SESSION-TOKEN"})
+	})
+	mux.HandleFunc("/api/user/logout", guard(func(w http.ResponseWriter, r *http.Request) { g.logouts.Add(1); j(w, map[string]any{"status": "ok"}) }))
+	mux.HandleFunc("/api/settings/get", guard(func(w http.ResponseWriter, r *http.Request) {
+		j(w, map[string]any{"status": "ok", "response": map[string]any{"version": "14.3", "uptimestamp": "2026-12-01T00:00:00Z", "dnsServerDomain": "dns1.example.com",
+			"tsigKeys": []any{map[string]any{"keyName": "k1", "sharedSecret": "TOPSECRET=="}}, "forwarders": []any{"9.9.9.9"}}})
+	}))
+	mux.HandleFunc("/api/zones/list", guard(func(w http.ResponseWriter, r *http.Request) {
+		if r.PostForm.Get("pageNumber") == "1" {
+			j(w, map[string]any{"status": "ok", "response": map[string]any{"pageNumber": 1, "totalPages": 2, "zones": []any{
+				map[string]any{"name": "example.com", "type": "Primary"}, map[string]any{"name": "b.test", "type": "Forwarder", "disabled": true}}}})
+			return
+		}
+		j(w, map[string]any{"status": "ok", "response": map[string]any{"pageNumber": 2, "totalPages": 2, "zones": []any{map[string]any{"name": "a.test", "type": "Primary"}}}})
+	}))
+	mux.HandleFunc("/api/zones/export", guard(func(w http.ResponseWriter, r *http.Request) {
+		z := r.PostForm.Get("zone")
+		if z == g.failZone {
+			j(w, map[string]any{"status": "error", "errorMessage": "zone cannot be exported"})
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprintf(w, "$ORIGIN %s.\n@ 3600 IN SOA ns1 admin 1 900 300 604800 900\nwww 3600 IN A 192.0.2.7\n", z)
+	}))
+	mux.HandleFunc("/api/blocked/export", guard(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "ads.example\n")
+	}))
+	mux.HandleFunc("/api/allowed/export", guard(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "")
+	}))
+	mux.HandleFunc("/api/dhcp/scopes/list", guard(func(w http.ResponseWriter, r *http.Request) {
+		j(w, map[string]any{"status": "ok", "response": map[string]any{"scopes": []any{map[string]any{"name": "Default", "enabled": true}}}})
+	}))
+	mux.HandleFunc("/api/dhcp/scopes/get", guard(func(w http.ResponseWriter, r *http.Request) {
+		j(w, map[string]any{"status": "ok", "response": map[string]any{"name": r.PostForm.Get("name"), "startingAddress": "192.168.1.100"}})
+	}))
+	mux.HandleFunc("/api/apps/list", guard(func(w http.ResponseWriter, r *http.Request) {
+		j(w, map[string]any{"status": "ok", "response": map[string]any{"apps": []any{map[string]any{"name": "Wild IP", "version": "1.0", "updateAvailable": true}}}})
+	}))
+	mux.HandleFunc("/api/settings/backup", guard(func(w http.ResponseWriter, r *http.Request) {
+		if g.needDelete {
+			j(w, map[string]any{"status": "error", "errorMessage": "Access was denied."})
+			return
+		}
+		if r.PostForm.Get("zones") != "true" || r.PostForm.Get("logs") != "false" {
+			j(w, map[string]any{"status": "error", "errorMessage": "unexpected flags"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Write(g.backup)
+	}))
+	g.srv = httptest.NewTLSServer(mux)
+	t.Cleanup(g.srv.Close)
+	return g
+}
+
+func (g *fakeTech) device() Device {
+	h, p, _ := strings.Cut(strings.TrimPrefix(g.srv.URL, "https://"), ":")
+	port, _ := strconv.Atoi(p)
+	return Device{Name: "dns1", Platform: "technitium", Address: h, Port: port, Credential: "tk"}
+}
+
+func (g *fakeTech) collector() *Collector {
+	c := NewCollector("")
+	c.HTTP = func(bool) *http.Client { cl := *g.srv.Client(); return &cl }
+	return c
+}
+
+func TestTechnitiumExport(t *testing.T) {
+	g := newFakeTech(t)
+	ctx := context.Background()
+	out, err := g.collector().Collect(ctx, g.device(), Cred{Token: "API-TOKEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{"Technitium DNS Server 14.3", "### settings\n", `"dnsServerDomain": "dns1.example.com"`, "### zone a.test (Primary)\n$ORIGIN a.test.", "### zone b.test (Forwarder, disabled)", "### zone example.com (Primary)", "### blocked\nads.example", "### dhcp scope Default\n", `"startingAddress": "192.168.1.100"`, `{"name":"Wild IP","version":"1.0"}`} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %q in\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "uptimestamp") || strings.Contains(s, "updateAvailable") {
+		t.Fatal("something that changes by itself is in the record")
+	}
+	if a, b := strings.Index(s, "### zone a.test"), strings.Index(s, "### zone b.test"); a < 0 || b < a { // sorted over both pages
+		t.Fatal("zones are not in order")
+	}
+	if out2, _ := g.collector().Collect(ctx, g.device(), Cred{Token: "API-TOKEN"}); !bytes.Equal(out, out2) {
+		t.Fatal("the record is not repeatable")
+	}
+	if g.logins.Load() != 0 {
+		t.Fatal("a login was made with a token")
+	}
+	// a zone that cannot be exported is noted
+	g.failZone = "example.com"
+	if o, err := g.collector().Collect(ctx, g.device(), Cred{Token: "API-TOKEN"}); err != nil || !strings.Contains(string(o), "### zone example.com (Primary) - not available (the server answered an error: zone cannot be exported)") {
+		t.Fatalf("%v\n%s", err, o)
+	}
+	// a user and a password: a session is opened for the run and closed again
+	if _, err := g.collector().Collect(ctx, g.device(), Cred{Username: "admin", Password: "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.logins.Load() != 1 || g.logouts.Load() != 1 || g.sawToken.Load() != "SESSION-TOKEN" {
+		t.Fatalf("logins %d logouts %d token %v", g.logins.Load(), g.logouts.Load(), g.sawToken.Load())
+	}
+	if _, err := g.collector().Collect(ctx, g.device(), Cred{Username: "admin", Password: "bad"}); err == nil || !strings.Contains(err.Error(), "Invalid username") {
+		t.Fatalf("a wrong password: %v", err)
+	}
+	if _, err := g.collector().Collect(ctx, g.device(), Cred{Token: "WRONG"}); err == nil || !strings.Contains(err.Error(), "invalid-token") {
+		t.Fatalf("a wrong token: %v", err)
+	}
+	if _, err := g.collector().Collect(ctx, g.device(), Cred{}); err == nil {
+		t.Fatal("no login was accepted")
+	}
+}
+
+func TestTechnitiumArchive(t *testing.T) {
+	g := newFakeTech(t)
+	root, state := t.TempDir(), t.TempDir()
+	a := nodeOn(root, state)
+	a.SetCollector(g.collector())
+	st, _ := a.Store()
+	st.SaveCreds(map[string]Cred{"tk": {Token: "API-TOKEN"}})
+	st.SaveSettings(Settings{Manual: []Device{g.device()}})
+	if sum, err := a.RunMine(context.Background()); err != nil {
+		t.Fatalf("%s %v", sum, err)
+	}
+	as := st.Archives("dns1")
+	if len(as) != 1 || as[0].Ext != ".zip" {
+		t.Fatalf("%+v", as)
+	}
+	rc, err := st.OpenArchive("dns1", as[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rc)
+	rc.Close()
+	if !bytes.Equal(got, g.backup) {
+		t.Fatal("not what the server sent")
+	}
+	// sealed with encryption on, and read as it was
+	if err := a.SetPassphrase("", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetEncrypt(true); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = a.Store()
+	if !IsSealedStream(readFileT(t, root+"/dns1/archive/"+as[0].ID+".zip")[:9]) {
+		t.Fatal("not sealed")
+	}
+	rc, _ = st.OpenArchive("dns1", as[0].ID)
+	if got, _ = io.ReadAll(rc); !bytes.Equal(got, g.backup) {
+		t.Fatal("sealed differs")
+	}
+	rc.Close()
+	// an account that may not take the backup: the error is the server's, nothing is stored, and the text backup stands
+	g.needDelete = true
+	st.PruneArchives("dns1", 1)
+	os.Rename(root+"/dns1/archive/"+as[0].ID+".zip", root+"/dns1/archive/2020-01-01-000000.zip")
+	a.RunMine(context.Background())
+	stt := st.GetStatus("dns1")
+	if !stt.OK || !strings.Contains(stt.ArcErr, "Access was denied") || len(st.Archives("dns1")) != 1 {
+		t.Fatalf("%+v %d", stt, len(st.Archives("dns1")))
+	}
+	if g.logins.Load() != 0 {
+		t.Fatal("a login with a token")
+	}
 }
