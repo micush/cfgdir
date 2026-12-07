@@ -799,7 +799,8 @@ const CFGDIR_HELP = {
       ["ul", [
         "Pick a device to see its versions. A new version is kept only when the configuration changed.",
         "Tick two or more versions to compare them; the differences are marked, and noise such as clocks and counters can be hidden.",
-        "**Back up now** on a row, or **Back up all now** at the top, runs the backup at once instead of waiting for the schedule.",
+        "Right-click a device ▸ **Back up**, or press **Back up all now** at the top, to run the backup at once instead of waiting for the schedule.",
+        "Right-click a version to view or download it.",
       ]],
       ["note", "The passphrase, indir, the schedule and the logins are set under Configure ▸ Settings ▸ Backups."],
     ],

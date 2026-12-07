@@ -21,6 +21,9 @@ func (s *Service) Accept(devs []Device, creds map[string]Cred) (accepted int, sk
 	var keep []Device
 	for _, d := range devs {
 		d.Platform = strings.ToLower(strings.TrimSpace(d.Platform))
+		if d.Platform == "nios" { // indir's name for Infoblox
+			d.Platform = "infoblox"
+		}
 		switch {
 		case !nameRE.MatchString(d.Name) || reserved(d.Name):
 			skipped = append(skipped, d.Name+": not a name a folder can have")

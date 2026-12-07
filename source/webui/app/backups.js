@@ -44,15 +44,14 @@ VIEWS.backups = (() => {
     if (d.indir_error) out.push(note("indir: " + d.indir_error, true));
     if (!(d.devices || []).length) out.push(h("div", { class: "empty" }, "No devices yet."));
     else out.push(h("div", { class: "scroll" }, h("table", { class: "fstat" },
-      h("thead", {}, h("tr", {}, ["Device", "Platform", "Address", "Versions", "Last change", "Last backup", ""].map((x, i) => h("th", { class: i === 3 ? "num" : "" }, x)))),
-      h("tbody", {}, rows.map((x) => h("tr", {},
+      h("thead", {}, h("tr", {}, ["Device", "Platform", "Address", "Versions", "Last change", "Last backup"].map((x, i) => h("th", { class: i === 3 ? "num" : "" }, x)))),
+      h("tbody", {}, rows.map((x) => h("tr", readOnly() || x.source === "removed" ? {} : { tabindex: "0", oncontextmenu: rowMenu([["Back up", () => runNow([x.name])]]) },
         h("td", {}, h("a", { href: "#backups", onclick: (e) => { e.preventDefault(); openDevice(x); } }, x.name)),
         h("td", {}, x.platform || "–"), h("td", { class: "mono" }, x.address || "–"),
         h("td", { class: "num" }, String(x.versions)),
         h("td", { title: when(x.last_change) }, x.last_change ? ago(x.last_change) : "–"),
         h("td", {}, x.status && x.status.at ? [h("span", { class: "pill tiny " + (x.status.ok ? "ok" : "bad"), title: x.status.err || "" }, x.status.ok ? "ok" : "failed"), " " + ago(x.status.at)]
-          : x.source === "removed" ? h("span", { class: "muted" }, "no longer selected") : h("span", { class: "muted" }, "waiting")),
-        h("td", {}, readOnly() || x.source === "removed" ? null : h("button", { class: "btn small", type: "button", onclick: (e) => runNow([x.name], e.currentTarget) }, "Back up now"))))))));
+          : x.source === "removed" ? h("span", { class: "muted" }, "no longer selected") : h("span", { class: "muted" }, "waiting"))))))));
     fill(body, out);
   }
   async function runNow(names, btn) {
@@ -86,14 +85,14 @@ VIEWS.backups = (() => {
     if (picked.size >= 2) compare();
   }
   let archives = [];
+  const download = (path, name) => { const a = h("a", { href: route(path), download: name }); document.body.append(a); a.click(); a.remove(); };
   function back() { dev = null; devInfo = null; cmp = null; picked = new Set(); loadList(); }
   function drawDevice(status) {
-    const rows = versions.map((v, i) => h("tr", {},
+    const rows = versions.map((v, i) => h("tr", { tabindex: "0", oncontextmenu: rowMenu([["View", () => view(v)],
+      ["Download", () => download("/api/backups/version?device=" + encodeURIComponent(dev) + "&id=" + v.id, dev + "-" + v.id + ".txt")]]) },
       h("td", {}, h("input", { type: "checkbox", "aria-label": "Compare " + v.id, checked: picked.has(v.id), onchange: (e) => { if (e.target.checked) picked.add(v.id); else picked.delete(v.id); cmpBtn.disabled = picked.size < 2 || picked.size > 12; } })),
       h("td", {}, when(v.at), i === 0 ? h("span", { class: "pill tiny info" }, "current") : null),
-      h("td", { class: "mono" }, v.hash), h("td", { class: "num" }, size(v.bytes)),
-      h("td", {}, h("button", { class: "btn small", type: "button", onclick: () => view(v) }, "View"), " ",
-        h("a", { class: "btn small", href: route("/api/backups/version?device=" + encodeURIComponent(dev) + "&id=" + v.id), download: dev + "-" + v.id + ".txt" }, "Download"))));
+      h("td", { class: "mono" }, v.hash), h("td", { class: "num" }, size(v.bytes))));
     const cmpBtn = h("button", { class: "btn primary small", type: "button", disabled: picked.size < 2 || picked.size > 12, onclick: compare }, "Compare selected");
     cmpOut = h("div", { class: "cmpout" });
     fill(body,
@@ -103,7 +102,7 @@ VIEWS.backups = (() => {
       status && status.at && !status.ok ? note("Last backup failed " + ago(status.at) + ": " + status.err, true) : null,
       status && status.arc_err ? note("The last database archive failed " + ago(status.arc_at) + ": " + status.arc_err, true) : null,
       versions.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
-        h("thead", {}, h("tr", {}, [h("th", {}), h("th", {}, "First seen"), h("th", {}, "Hash"), h("th", { class: "num" }, "Stored size"), h("th", {})])), h("tbody", {}, rows))) : note("No version stored yet."),
+        h("thead", {}, h("tr", {}, [h("th", {}), h("th", {}, "First seen"), h("th", {}, "Hash"), h("th", { class: "num" }, "Stored size")])), h("tbody", {}, rows))) : note("No version stored yet."),
       versions.length > 1 ? h("div", { class: "toolbar" }, cmpBtn, h("span", { class: "muted" }, "Pick two to twelve; they are compared in order, oldest to newest."),
         h("span", { class: "grow" }),
         h("label", { class: "check" }, h("input", { type: "checkbox", checked: opts.noise, onchange: (e) => { opts.noise = e.target.checked; if (cmp) compare(); } }), " Hide time stamps and counters"),
@@ -127,9 +126,9 @@ VIEWS.backups = (() => {
       h("h3", {}, "Database archives"),
       h("p", { class: "hint" }, "The versions above are a readable record. An archive is the platform's own backup, the one to restore from; it is taken on the schedule in Settings ▸ Backups ▸ Devices."),
       archives.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
-        h("thead", {}, h("tr", {}, [h("th", {}, "Taken"), h("th", { class: "num" }, "Stored size"), h("th", {})])),
-        h("tbody", {}, archives.map((a) => h("tr", {}, h("td", {}, when(a.at)), h("td", { class: "num" }, size(a.bytes)),
-          h("td", {}, h("a", { class: "btn small", href: route("/api/backups/archive?device=" + encodeURIComponent(dev) + "&id=" + a.id), download: dev + "-" + a.id + (a.ext || ".tar.gz") }, "Download"))))))) : note("No archive yet."),
+        h("thead", {}, h("tr", {}, [h("th", {}, "Taken"), h("th", { class: "num" }, "Stored size")])),
+        h("tbody", {}, archives.map((a) => h("tr", { tabindex: "0", oncontextmenu: rowMenu([["Download", () => download("/api/backups/archive?device=" + encodeURIComponent(dev) + "&id=" + a.id, dev + "-" + a.id + (a.ext || ".tar.gz"))]]) },
+          h("td", {}, when(a.at)), h("td", { class: "num" }, size(a.bytes))))))) : note("No archive yet."),
       readOnly() ? null : h("div", { class: "toolbar" }, go, out));
   }
   let cmpOut;

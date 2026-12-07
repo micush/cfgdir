@@ -1,5 +1,21 @@
 # Changelog
 
+## [v56] - 2026-12-07 — An Infoblox from indir is backed up; Backups rows use right-click
+
+### Changed
+- Monitor ▸ Backups: no buttons on the rows. Right-click a device ▸ Back up; right-click a version ▸ View or Download; right-click an archive ▸ Download.
+
+### Fixed
+- indir calls Infoblox `nios`; cfgdir knew only `infoblox`, so an Infoblox tagged for backup in indir was left out of what indir sent, and nothing showed it. `nios` is now taken as `infoblox`.
+
+### Verified
+- gofmt, build, vet, race and CGO-off tests pass; cross-builds for amd64, arm64, arm, 386, riscv64.
+- New test: a `NIOS` device sent by indir is accepted and stored as `infoblox`.
+- Script-level check of the Backups page in jsdom: no row buttons, the right-click menus show, Back up posts the device. Not looked at in a real browser.
+
+### Not verified
+- Not tried with a real indir or grid master.
+
 ## [v55] - 2026-12-07 — Nodes unlock themselves
 
 ### Changed
