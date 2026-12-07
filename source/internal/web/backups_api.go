@@ -57,7 +57,7 @@ func (w *WebServer) handleBackupOverview(rw http.ResponseWriter, r *http.Request
 }
 
 func (w *WebServer) handleBackupVersions(rw http.ResponseWriter, r *http.Request, s *core.Session) {
-	_, st := backupStore(rw)
+	svc, st := backupStore(rw)
 	if st == nil {
 		return
 	}
@@ -74,7 +74,7 @@ func (w *WebServer) handleBackupVersions(rw http.ResponseWriter, r *http.Request
 	if as == nil {
 		as = []backup.Archive{}
 	}
-	okData(rw, map[string]any{"versions": vs, "status": st.GetStatus(dev), "archives": as})
+	okData(rw, map[string]any{"versions": vs, "status": st.GetStatus(dev), "archives": as, "archiving": svc.Archiving(dev)})
 }
 
 func (w *WebServer) handleBackupVersion(rw http.ResponseWriter, r *http.Request, s *core.Session) {

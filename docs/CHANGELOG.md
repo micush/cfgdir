@@ -1,5 +1,21 @@
 # Changelog
 
+## [v57] - 2026-12-07 — Back up takes the archive too
+
+### Changed
+- Back up and Back up all now (and `backup_run`) also take the database archive of an Infoblox or Technitium, in the background, unless the archive is set to never. Each counts toward the newest four kept (or the number set), so repeated runs push older archives out.
+
+### Fixed
+- The device page did not refresh, though it said it would show the archive when done. It now does, and says "Taking the archive…" meanwhile.
+
+### Verified
+- gofmt, build, vet, race and CGO-off tests pass; cross-builds for amd64, arm64, arm, 386, riscv64.
+- Test with a stand-in grid: Back up downloads an archive even when none is due.
+- Script-level check in jsdom: the device page shows "Taking the archive…" and picks up the finished archive on its next poll.
+
+### Not verified
+- Not tried against a real grid or in a real browser.
+
 ## [v56] - 2026-12-07 — An Infoblox from indir is backed up; Backups rows use right-click
 
 ### Changed

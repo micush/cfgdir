@@ -210,7 +210,7 @@ func backupMCPTools() []mcpTool {
 				return map[string]any{"devices": n, "skipped": skipped}, nil
 			}},
 		{name: "backup_run", title: "Back up now",
-			desc:   "Pull the configuration of the named devices (all devices when none is named) now, on the node that answers, and store it if it changed. Returns for each device whether it worked, whether a new version was stored, or the error.",
+			desc:   "Pull the configuration of the named devices (all devices when none is named) now, on the node that answers, and store it if it changed. For Infoblox and Technitium the platform's own backup file is also started in the background (not when set to never). Returns for each device whether it worked, whether a new version was stored, or the error.",
 			noNode: true, write: true,
 			props: []mcpProp{{name: "devices", typ: "array", desc: "Device names; leave out for all."}},
 			run: func(c *mcpCtx) (any, error) {

@@ -72,19 +72,28 @@ VIEWS.backups = (() => {
   }
 
   // ── one device: its versions ────────────────────────────────────────────────
+  let shown = "";   // what the open device's page was drawn from: the poll redraws it only when this changes
+  const sig = (d) => JSON.stringify([d.versions.map((v) => v.id), (d.archives || []).map((a) => a.id), d.status, d.archiving]);
+  async function pollDevice() {
+    const my = seq;
+    let d;
+    try { d = (await api("GET", "/api/backups/versions?device=" + encodeURIComponent(dev))).data; } catch (_) { return; }
+    if (my === seq && dev && sig(d) !== shown) openDevice(devInfo);
+  }
   async function openDevice(info) {
     dev = info.name; devInfo = info; cmp = null;
     const my = ++seq;
     let d;
     try { d = (await api("GET", "/api/backups/versions?device=" + encodeURIComponent(dev))).data; } catch (e) { if (e.status === 423) { dev = null; showUnlock(); } else fill(body, note(e.message, true)); return; }
     if (my !== seq) return;
+    shown = sig(d); archiving = !!d.archiving;
     versions = d.versions.slice().reverse();   // newest first
     archives = (d.archives || []).slice().reverse();
     if (!picked.size || ![...picked].every((id) => versions.some((v) => v.id === id))) picked = new Set(versions.slice(0, 2).map((v) => v.id));
     drawDevice(d.status);
     if (picked.size >= 2) compare();
   }
-  let archives = [];
+  let archives = [], archiving = false;
   const download = (path, name) => { const a = h("a", { href: route(path), download: name }); document.body.append(a); a.click(); a.remove(); };
   function back() { dev = null; devInfo = null; cmp = null; picked = new Set(); loadList(); }
   function drawDevice(status) {
@@ -116,15 +125,15 @@ VIEWS.backups = (() => {
   // Infoblox and Technitium: the platform's own backup file, which it can restore from (the versions above are a readable record only)
   function archiveBox() {
     if (!devInfo || !["infoblox", "technitium"].includes((devInfo.platform || "").toLowerCase())) return null;
-    const out = h("span", { class: "muted" });
-    const go = h("button", { class: "btn small", type: "button", onclick: async () => {
+    const out = h("span", { class: "muted" }, archiving ? "Taking the archive…" : "");
+    const go = h("button", { class: "btn small", type: "button", disabled: archiving, onclick: async () => {
       go.disabled = true;
-      try { await api("POST", "/api/backups/archive", { device: dev }); out.textContent = "Started. It can take a while; this page shows it when it is done."; }
+      try { await api("POST", "/api/backups/archive", { device: dev }); out.textContent = "Taking the archive…"; }
       catch (e) { out.textContent = e.message; go.disabled = false; }
     } }, "Archive the database now");
     return h("div", { class: "arch" },
       h("h3", {}, "Database archives"),
-      h("p", { class: "hint" }, "The versions above are a readable record. An archive is the platform's own backup, the one to restore from; it is taken on the schedule in Settings ▸ Backups ▸ Devices."),
+      h("p", { class: "hint" }, "The versions above are a readable record. An archive is the platform's own backup, the one to restore from; it is taken by Back up and on the schedule in Settings ▸ Backups ▸ Devices."),
       archives.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
         h("thead", {}, h("tr", {}, [h("th", {}, "Taken"), h("th", { class: "num" }, "Stored size")])),
         h("tbody", {}, archives.map((a) => h("tr", { tabindex: "0", oncontextmenu: rowMenu([["Download", () => download("/api/backups/archive?device=" + encodeURIComponent(dev) + "&id=" + a.id, dev + "-" + a.id + (a.ext || ".tar.gz"))]]) },
@@ -242,7 +251,7 @@ VIEWS.backups = (() => {
           h("button", { class: "btn small", type: "button", onclick: (e) => runNow([], e.currentTarget) }, "Back up all now"))), body));
       loadList();
     },
-    async poll() { if (!dev && !locked && !document.querySelector("dialog[open]")) await loadList(); },
+    async poll() { if (!locked && !document.querySelector("dialog[open]")) await (dev ? pollDevice() : loadList()); },
     poll_ms: 15000,
   };
 })();

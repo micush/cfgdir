@@ -30,6 +30,7 @@ type Service struct {
 
 	mu      sync.Mutex
 	running map[string]bool
+	arching map[string]bool // devices whose database archive ArchiveNow is taking
 	inv     []Device
 	invErr  string
 	invAt   time.Time
@@ -41,7 +42,7 @@ func NewService(env Env) *Service {
 	if env.Now == nil {
 		env.Now = time.Now
 	}
-	return &Service{env: env, coll: NewCollector(env.KnownHosts), running: map[string]bool{}}
+	return &Service{env: env, coll: NewCollector(env.KnownHosts), running: map[string]bool{}, arching: map[string]bool{}}
 }
 
 // SetCollector replaces the collector (tests).
@@ -249,7 +250,7 @@ type Result struct {
 }
 
 // Run pulls one device now and stores the result.  A run already going for the device is not doubled.  The database archive of a platform
-// that has one is not taken here (it takes long): the scheduled run does it when due, and ArchiveNow on request.
+// that has one is not taken here (it takes long): the scheduled run does it when due, RunNow and ArchiveNow in the background.
 func (s *Service) Run(ctx context.Context, st *Store, d Device) Result {
 	return s.run(ctx, st, d, false)
 }
@@ -357,10 +358,10 @@ func (s *Service) ArchiveNow(name string) error {
 		s.mu.Unlock()
 		return errors.New("a backup of this device is already running")
 	}
-	s.running[name] = true
+	s.running[name], s.arching[name] = true, true
 	s.mu.Unlock()
 	go func() {
-		defer func() { s.mu.Lock(); delete(s.running, name); s.mu.Unlock() }()
+		defer func() { s.mu.Lock(); delete(s.running, name); delete(s.arching, name); s.mu.Unlock() }()
 		creds, err := st.LoadCreds()
 		set, _ := st.LoadSettings()
 		stt := st.GetStatus(name)
@@ -374,6 +375,13 @@ func (s *Service) ArchiveNow(name string) error {
 	return nil
 }
 
+// Archiving says whether this node is taking the device's database archive for a person.
+func (s *Service) Archiving(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.arching[name]
+}
+
 // RunNow pulls the named devices (all when none is named) on this node, whoever owns them: a person asked.
 func (s *Service) RunNow(ctx context.Context, names []string) ([]Result, error) {
 	st, err := s.Store()
@@ -384,6 +392,7 @@ func (s *Service) RunNow(ctx context.Context, names []string) ([]Result, error) 
 	for _, n := range names {
 		want[n] = true
 	}
+	set, _ := st.LoadSettings()
 	var res []Result
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -397,7 +406,12 @@ func (s *Service) RunNow(ctx context.Context, names []string) ([]Result, error) 
 		go func(d Device) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			r := s.Run(ctx, st, d) // Back up now: the text only, an archive takes long
+			r := s.Run(ctx, st, d)
+			// the database archive too, unless it is set to never.  It takes long, so the answer does not wait for it: a failure
+			// shows in the device's status.
+			if r.OK && hasArchive(d.Platform) && set.archiveEvery() > 0 {
+				_ = s.ArchiveNow(d.Name) // refused only while another run of this device is going
+			}
 			mu.Lock()
 			res = append(res, r)
 			mu.Unlock()

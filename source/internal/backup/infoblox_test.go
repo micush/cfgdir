@@ -178,7 +178,7 @@ func TestInfobloxArchiveStoredAndSealed(t *testing.T) {
 	if !st.ArchiveDue("gm1", 7*24*time.Hour, time.Now().Add(8*24*time.Hour)) || st.ArchiveDue("gm1", 7*24*time.Hour, time.Now()) {
 		t.Fatal("due-ness")
 	}
-	// Back up now takes the text only, even when an archive is due
+	// Back up takes an archive too, due or not, in the background
 	set0, _ := st.LoadSettings()
 	set0.ArchiveDays = 1
 	st.SaveSettings(set0)
@@ -186,8 +186,11 @@ func TestInfobloxArchiveStoredAndSealed(t *testing.T) {
 		os.Rename(root+"/gm1/archive/"+x.ID+".tar.gz", root+"/gm1/archive/2020-01-01-000000"+".tar.gz")
 	}
 	a.RunNow(context.Background(), []string{"gm1"})
-	if g.downloads.Load() != 1 {
-		t.Fatal("Back up now took an archive")
+	for end := time.Now().Add(10 * time.Second); a.Archiving("gm1") && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.Archiving("gm1") || g.downloads.Load() != 2 {
+		t.Fatalf("Back up took no archive: %d downloads", g.downloads.Load())
 	}
 	set0.ArchiveDays = 0
 	st.SaveSettings(set0)
@@ -229,11 +232,15 @@ func TestInfobloxArchiveStoredAndSealed(t *testing.T) {
 		t.Fatal("after the passphrase changed")
 	}
 	// a new archive while encryption is on is sealed too
+	time.Sleep(1100 * time.Millisecond) // archives are named to the second
 	g.archive = append(g.archive, "more"...)
 	if err := a.ArchiveNow("gm1"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return len(st.Archives("gm1")) == 2 })
+	waitFor(t, func() bool { return !a.Archiving("gm1") })
+	if n := len(st.Archives("gm1")); n != 3 {
+		t.Fatalf("%d archives", n)
+	}
 	for _, x := range st.Archives("gm1") {
 		if !IsSealedStream(readFileT(t, root+"/gm1/archive/"+x.ID+".tar.gz")[:9]) {
 			t.Fatalf("%s is plain", x.ID)
