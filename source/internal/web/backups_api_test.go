@@ -165,6 +165,23 @@ func TestBackupPassphraseAPI(t *testing.T) {
 	}
 }
 
+func TestBackupParallelAPI(t *testing.T) {
+	root := t.TempDir()
+	backup.Svc = backup.NewService(backup.Env{Root: func() string { return root }, Secret: func() []byte { return []byte("k") }, StateDir: t.TempDir(),
+		Self: func() string { return "n" }, Alive: func() []string { return nil }})
+	defer func() { backup.Svc = nil }()
+	w := &WebServer{}
+	if code, _, _ := bcall(t, w.handleBackupSettingsSet, "POST", "/", `{"parallel":65}`); code != 400 {
+		t.Fatalf("65: %d", code)
+	}
+	if code, _, _ := bcall(t, w.handleBackupSettingsSet, "POST", "/", `{"parallel":16}`); code != 200 {
+		t.Fatal("16")
+	}
+	if set, _ := (&backup.Store{Root: root}).LoadSettings(); set.Workers() != 16 {
+		t.Fatalf("%+v", set)
+	}
+}
+
 func TestBackupEncryptAPI(t *testing.T) {
 	root := t.TempDir()
 	svc := backup.NewService(backup.Env{Root: func() string { return root }, Secret: func() []byte { return []byte("k") }, StateDir: t.TempDir(),

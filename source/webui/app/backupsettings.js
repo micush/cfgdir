@@ -99,19 +99,22 @@ const BackupSettings = (() => {
       const s = d.settings;
       excl = h("input", { type: "text", value: (s.exclude || []).join(", "), placeholder: "names, comma separated", disabled: ro() });
       const keep = h("input", { type: "number", min: "1", step: "1", value: s.keep ? String(s.keep) : "", placeholder: "all", disabled: ro() });
+      const par = h("input", { type: "number", min: "1", max: "64", step: "1", value: s.parallel ? String(s.parallel) : "", placeholder: "8", disabled: ro() });
       const out = msg();
       const save = async () => {
-        const k = keep.value.trim();
+        const k = keep.value.trim(), pv = par.value.trim();
+        if (pv && !/^([1-9]|[1-5]\d|6[0-4])$/.test(pv)) { say(out, "Devices at once is a number from 1 to 64; empty is 8.", true); return; }
         if (k && !/^[1-9]\d{0,5}$/.test(k)) { say(out, "Keep is a number of backups, 1 or more; empty keeps all.", true); return; }
-        const next = Object.assign({}, d.settings, { exclude: excl.value.split(",").map((x) => x.trim()).filter(Boolean), keep: k ? Number(k) : 0 });
+        const next = Object.assign({}, d.settings, { exclude: excl.value.split(",").map((x) => x.trim()).filter(Boolean), keep: k ? Number(k) : 0, parallel: pv ? Number(pv) : 0 });
         try { await api("POST", "/api/backups/settings", next); d.settings = next; saved(out, "Saved."); } catch (e) { say(out, e.message, true); }
       };
-      for (const el of [excl, keep]) {
+      for (const el of [excl, keep, par]) {
         el.addEventListener("change", save);
         el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
       }
       return card("Devices",
         h("div", { class: "grid" }, field("Backups to keep", keep, "Newest of each. Empty: all."), field("Never back up", excl, "Names, comma separated.")),
+        h("div", { class: "grid" }, field("Devices at once", par, "How many a node backs up at the same time. Empty: 8.")),
         out);
     }
 

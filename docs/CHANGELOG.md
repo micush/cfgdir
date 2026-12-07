@@ -10,6 +10,28 @@ Newest first. Each release is a whole number. The entries from v1 to v37 are kep
 - **Devices** come from indir, are added by hand, or both. **Logins** are always made here.
 - Only the management GUI is served to people. The gateway addresses answer `/mcp` and nothing else.
 
+## [v50] - 2026-12-07 — How many devices are backed up at once is a setting
+
+### Added
+- Settings ▸ Backups ▸ Devices: **Devices at once**, 1 to 64, empty is 8. It is how many devices one node backs up at the same time, in the scheduled run, in the hourly retry and in Back up now. It is saved like the other fields and is the same on every node.
+
+### Changed
+- The default is 8, up from a fixed 4.
+
+### Verified
+- Go tests: the value is limited and defaulted, and the settings API refuses 65. Not tried with a live run.
+
+## [v49] - 2026-12-07 — Alert when a device cannot be backed up
+
+### Added
+- Alert **Device backup failed** (Configure ▸ Alerts, on by default, warning). One alert per device, named after it, while the last try of that device failed; it clears when a backup works. The default is two hours of failing (the node tries again every hour), and the usual up/down counting can be changed. It is raised by the node that owns the device, so a cluster does not raise it once per node. It links to Monitor ▸ Backups.
+
+### Changed
+- The older alert **Backup failed** is now called **Node backup failed**: it is about the node's own configuration backup (Configure ▸ Backup), not the devices.
+
+### Verified
+- Go test: a device that cannot be reached is reported bad with its error, one that works is not, and a device never tried is left out. Not tried with a live alert.
+
 ## [v48] - 2026-12-07 — Delete from the right-click menu
 
 ### Changed

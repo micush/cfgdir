@@ -220,3 +220,41 @@ func TestStandaloneWithoutIndir(t *testing.T) {
 		t.Fatalf("overview: %+v %v", ov, err)
 	}
 }
+
+func TestDeviceHealth(t *testing.T) {
+	s, _ := testService(t, "n1", []string{"n1"})
+	s.SetCollector(fake(map[string]string{"sw1.example": cfgA}))
+	st, _ := s.Store()
+	st.SaveCreds(map[string]Cred{"la": {Username: "admin", Password: "pw"}})
+	st.SaveSettings(Settings{Manual: []Device{
+		{Name: "sw1", Platform: "iosxe", Address: "sw1.example", Credential: "la"},
+		{Name: "sw2", Platform: "iosxe", Address: "down.example", Credential: "la"},
+	}})
+	if h := s.DeviceHealth(); len(h) != 0 {
+		t.Fatalf("nothing tried yet: %+v", h)
+	}
+	s.RunMine(context.Background())
+	h := s.DeviceHealth()
+	if len(h) != 2 || h[0].Bad == h[1].Bad {
+		t.Fatalf("one good, one bad expected: %+v", h)
+	}
+	for _, x := range h {
+		if x.Device == "sw2" && (!x.Bad || x.Err == "") {
+			t.Fatalf("sw2: %+v", x)
+		}
+		if x.Device == "sw1" && x.Bad {
+			t.Fatalf("sw1: %+v", x)
+		}
+	}
+}
+
+func TestWorkers(t *testing.T) {
+	for in, want := range map[int]int{0: DefaultParallel, -3: DefaultParallel, 1: 1, 20: 20, 500: MaxParallel} {
+		if got := (Settings{Parallel: in}).Workers(); got != want {
+			t.Fatalf("%d: %d, want %d", in, got, want)
+		}
+	}
+	if DefaultParallel != 8 {
+		t.Fatal("the default is 8")
+	}
+}

@@ -726,7 +726,7 @@ const alertsForm = (acfg) => {
     try { rules = (await api("GET", "/api/alerts")).data.rules; } catch (e) { clear(rulesBox).append(h("div", { class: "hint" }, "The rules could not be read from this node: " + e.message)); return; }
     const tbody = h("tbody", {});
     const GROUPS = [["gateways", "Gateways"], ["cfg", "Certificates and backups"], ["host", "Host"]];
-    const groupOf = (r) => (r.go === "cfg_web" || r.go === "cfg_backup" ? "cfg" : r.go || "host");
+    const groupOf = (r) => (r.go === "cfg_web" || r.go === "cfg_backup" || r.go === "backups" ? "cfg" : r.go || "host");
     const unitSpan = (t) => h("span", { class: "arule-u" }, t);
     const cell = (...k) => h("td", {}, h("div", { class: "arule-c" }, ...k));
     const dash = () => h("td", {}, h("span", { class: "muted", "aria-label": "Not used" }, "–"));

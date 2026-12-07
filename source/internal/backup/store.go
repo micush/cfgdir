@@ -403,3 +403,9 @@ func (st *Store) ConvertConfigs() (done int, err error) {
 	}
 	return done, err
 }
+
+// workers is how many devices are backed up at once, from the settings.
+func (st *Store) workers() int {
+	set, _ := st.LoadSettings()
+	return set.Workers()
+}

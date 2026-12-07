@@ -216,7 +216,7 @@ func (s *Service) Tick(ctx context.Context) {
 	s.refresh(ctx, st, set)
 	now := s.env.Now()
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, set.Workers())
 	for _, d := range s.Devices() {
 		if !s.mine(d.Name) {
 			continue
@@ -302,7 +302,7 @@ func (s *Service) RunNow(ctx context.Context, names []string) ([]Result, error) 
 	var res []Result
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, st.workers())
 	for _, d := range s.Devices() {
 		if len(want) > 0 && !want[d.Name] {
 			continue
@@ -334,7 +334,7 @@ func (s *Service) RunMine(ctx context.Context) (string, error) {
 	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, st.workers())
 	var res []Result
 	for _, d := range s.Devices() {
 		if !s.mine(d.Name) {
@@ -367,6 +367,32 @@ func (s *Service) RunMine(ctx context.Context) (string, error) {
 		return sum, fmt.Errorf("%s; %d failed: %s", sum, len(bad), strings.Join(bad, "; "))
 	}
 	return sum, nil
+}
+
+// Health is how the last backup of one device went, for the alert.
+type Health struct {
+	Device string
+	Bad    bool
+	Err    string
+}
+
+// DeviceHealth is the outcome of the last try for each device that this node owns and has tried.  A device never tried is left out, and
+// so is one that is no longer selected.
+func (s *Service) DeviceHealth() []Health {
+	st, err := s.Store()
+	if err != nil {
+		return nil
+	}
+	var out []Health
+	for _, d := range s.Devices() {
+		if !s.mine(d.Name) {
+			continue
+		}
+		if stt := st.GetStatus(d.Name); stt.At != 0 {
+			out = append(out, Health{Device: d.Name, Bad: !stt.OK, Err: stt.Err})
+		}
+	}
+	return out
 }
 
 // Info is one row of the device list.

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"cfgdir/internal/backup"
 	"cfgdir/internal/core"
 )
 
@@ -58,6 +59,15 @@ func (e *AlertEngine) sampleNode(now time.Time) []alertSample {
 	if e.mg != nil && e.mg.backup != nil {
 		if failing, enabled, msg := e.mg.backup.Failing(); enabled {
 			out = append(out, alertSample{Rule: "backup_failed", Bad: failing, Message: "the last backup failed: " + msg})
+		}
+	}
+	if backup.Svc != nil { // one sample per device, from the node that owns it, so the cluster does not raise it once per node
+		for _, d := range backup.Svc.DeviceHealth() {
+			msg := "the last backup of " + d.Device + " failed: " + d.Err
+			if !d.Bad {
+				msg = "the last backup of " + d.Device + " worked"
+			}
+			out = append(out, alertSample{Rule: "device_backup_failed", Subject: d.Device, Bad: d.Bad, Message: msg})
 		}
 	}
 	if h := core.Hoststats.LastNow(); h.At != 0 {

@@ -16,6 +16,7 @@ type Settings struct {
 	IntervalHours int      `json:"interval_hours,omitempty"` // 0: 24
 	Manual        []Device `json:"manual,omitempty"`         // devices that are not in indir
 	Exclude       []string `json:"exclude,omitempty"`        // device names never backed up
+	Parallel      int      `json:"parallel,omitempty"`       // how many devices a node backs up at the same time; 0: DefaultParallel
 	Keep          int      `json:"keep,omitempty"`           // how many backups of a device are kept (the newest); 0: all
 	// EncryptConfigs seals the stored configurations (not only the logins) under the passphrase's key.  It is changed only by
 	// Service.SetEncrypt, which also converts what is stored, and needs a passphrase.
@@ -111,4 +112,21 @@ func IDTime(id string) int64 {
 		return 0
 	}
 	return t.Unix()
+}
+
+// DefaultParallel is how many devices a node backs up at once unless the settings say otherwise; MaxParallel is the most they may say.
+const (
+	DefaultParallel = 8
+	MaxParallel     = 64
+)
+
+// Workers is how many devices are backed up at the same time.
+func (s Settings) Workers() int {
+	if s.Parallel < 1 {
+		return DefaultParallel
+	}
+	if s.Parallel > MaxParallel {
+		return MaxParallel
+	}
+	return s.Parallel
 }

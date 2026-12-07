@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -243,6 +244,10 @@ func (w *WebServer) handleBackupSettingsSet(rw http.ResponseWriter, r *http.Requ
 	}
 	if set.IntervalHours < 0 || set.IntervalHours > 24*31 {
 		core.JsonError(rw, http.StatusBadRequest, "interval_hours must be 1 to 744")
+		return
+	}
+	if set.Parallel < 0 || set.Parallel > backup.MaxParallel {
+		core.JsonError(rw, http.StatusBadRequest, fmt.Sprintf("devices at once must be 1 to %d (empty: %d)", backup.MaxParallel, backup.DefaultParallel))
 		return
 	}
 	if set.Keep < 0 || set.Keep > 100000 {
