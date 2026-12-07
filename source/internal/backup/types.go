@@ -17,7 +17,12 @@ type Settings struct {
 	Manual        []Device `json:"manual,omitempty"`         // devices that are not in indir
 	Exclude       []string `json:"exclude,omitempty"`        // device names never backed up
 	Parallel      int      `json:"parallel,omitempty"`       // how many devices a node backs up at the same time; 0: DefaultParallel
-	Keep          int      `json:"keep,omitempty"`           // how many backups of a device are kept (the newest); 0: all
+	Keep          int      `json:"keep,omitempty"`
+	// Infoblox: the text export lists the DNS records unless InfobloxNoRecords; the database archive is taken every ArchiveDays days
+	// (0: 7, -1: never) and the newest ArchiveKeep are kept (0: 4).
+	InfobloxNoRecords bool `json:"infoblox_no_records,omitempty"`
+	ArchiveDays       int  `json:"archive_days,omitempty"`
+	ArchiveKeep       int  `json:"archive_keep,omitempty"` // how many backups of a device are kept (the newest); 0: all
 	// EncryptConfigs seals the stored configurations (not only the logins) under the passphrase's key.  It is changed only by
 	// Service.SetEncrypt, which also converts what is stored, and needs a passphrase.
 	EncryptConfigs bool `json:"encrypt_configs,omitempty"`
@@ -47,6 +52,7 @@ type Device struct {
 	Insecure   bool     `json:"insecure,omitempty"`   // do not check the host key / certificate
 	Tags       []string `json:"tags,omitempty"`
 	Source     string   `json:"source,omitempty"` // "indir" or "manual"
+	NoRecords  bool     `json:"-"`                // set for a run from Settings.InfobloxNoRecords: leave the DNS records out of the Infoblox export
 }
 
 // Cred is a login.  Token is an SSH private key (PEM) or an API token, as in netdir.
@@ -56,14 +62,34 @@ type Cred struct {
 	Token    string `json:"token,omitempty"`
 }
 
+// archiveEvery is how often a database archive is taken; 0 for never.
+func (s Settings) archiveEvery() time.Duration {
+	switch {
+	case s.ArchiveDays < 0:
+		return 0
+	case s.ArchiveDays == 0:
+		return 7 * 24 * time.Hour
+	}
+	return time.Duration(s.ArchiveDays) * 24 * time.Hour
+}
+
+func (s Settings) archiveKeep() int {
+	if s.ArchiveKeep < 1 {
+		return 4
+	}
+	return s.ArchiveKeep
+}
+
 // Status is the last run for a device.
 type Status struct {
-	At    int64  `json:"at"`
-	OK    bool   `json:"ok"`
-	Err   string `json:"err,omitempty"`
-	Node  string `json:"node,omitempty"`
-	Hash  string `json:"hash,omitempty"`  // of what was pulled
-	Bytes int    `json:"bytes,omitempty"` // size of what was pulled
+	ArcAt  int64  `json:"arc_at,omitempty"`  // the last try at the database archive
+	ArcErr string `json:"arc_err,omitempty"` // and why it failed
+	At     int64  `json:"at"`
+	OK     bool   `json:"ok"`
+	Err    string `json:"err,omitempty"`
+	Node   string `json:"node,omitempty"`
+	Hash   string `json:"hash,omitempty"`  // of what was pulled
+	Bytes  int    `json:"bytes,omitempty"` // size of what was pulled
 }
 
 // Version is one stored configuration.

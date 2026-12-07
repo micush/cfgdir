@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -247,8 +248,13 @@ type Result struct {
 	Err     string `json:"err,omitempty"`
 }
 
-// Run pulls one device now and stores the result.  A run already going for the device is not doubled.
+// Run pulls one device now and stores the result.  A run already going for the device is not doubled.  The database archive of a platform
+// that has one is not taken here (it takes long): the scheduled run does it when due, and ArchiveNow on request.
 func (s *Service) Run(ctx context.Context, st *Store, d Device) Result {
+	return s.run(ctx, st, d, false)
+}
+
+func (s *Service) run(ctx context.Context, st *Store, d Device, archive bool) Result {
 	s.mu.Lock()
 	if s.running[d.Name] {
 		s.mu.Unlock()
@@ -260,8 +266,11 @@ func (s *Service) Run(ctx context.Context, st *Store, d Device) Result {
 
 	res := Result{Device: d.Name}
 	now := s.env.Now()
-	stt := Status{At: now.Unix(), Node: s.env.Self()}
+	prev := st.GetStatus(d.Name)
+	stt := Status{At: now.Unix(), Node: s.env.Self(), ArcAt: prev.ArcAt, ArcErr: prev.ArcErr}
 	creds, err := st.LoadCreds()
+	set, _ := st.LoadSettings()
+	d.NoRecords = set.InfobloxNoRecords
 	var plain []byte
 	if err == nil {
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -274,10 +283,13 @@ func (s *Service) Run(ctx context.Context, st *Store, d Device) Result {
 		if v, changed, err = st.Add(d.Name, plain, now); err == nil {
 			res.OK, res.Changed, res.Version = true, changed, v.ID
 			stt.OK, stt.Hash, stt.Bytes = true, v.Hash, len(plain)
-			if set, serr := st.LoadSettings(); serr == nil && set.Keep > 0 {
+			if set.Keep > 0 {
 				st.Prune(d.Name, set.Keep) // the oldest go as a new one comes
 			}
 		}
+	}
+	if err == nil && archive && hasArchive(d.Platform) && set.archiveEvery() > 0 && st.ArchiveDue(d.Name, set.archiveEvery(), now) {
+		s.takeArchive(ctx, st, d, creds[d.Credential], set, &stt)
 	}
 	if err != nil {
 		res.Err = err.Error()
@@ -287,6 +299,68 @@ func (s *Service) Run(ctx context.Context, st *Store, d Device) Result {
 		res.Err = "the result could not be saved: " + werr.Error()
 	}
 	return res
+}
+
+func hasArchive(platform string) bool { return strings.EqualFold(platform, "infoblox") }
+
+// takeArchive takes the device's database archive and stores it, recording the outcome in stt.  It is its own try: a failed archive
+// does not make the text backup that was just taken a failure.
+func (s *Service) takeArchive(ctx context.Context, st *Store, d Device, cr Cred, set Settings, stt *Status) {
+	stt.ArcAt = s.env.Now().Unix()
+	actx, cancel := context.WithTimeout(ctx, 2*time.Hour)
+	defer cancel()
+	pr, pw := io.Pipe()
+	go func() {
+		_, err := s.coll.InfobloxArchive(actx, d, cr, pw)
+		pw.CloseWithError(err) // nil: a normal end
+	}()
+	_, _, err := st.AddArchive(d.Name, pr, s.env.Now())
+	pr.CloseWithError(err) // the download stops if storing it failed
+	if err != nil {
+		stt.ArcErr = err.Error()
+		return
+	}
+	stt.ArcErr = ""
+	st.PruneArchives(d.Name, set.archiveKeep())
+}
+
+// ArchiveNow takes the database archive of one device in the background, on this node, and returns at once; the outcome shows in the
+// device's status.  It is refused for a device with no archive, and while another run of the device is going.
+func (s *Service) ArchiveNow(name string) error {
+	st, err := s.Store()
+	if err != nil {
+		return err
+	}
+	var dev *Device
+	for _, d := range s.Devices() {
+		if d.Name == name {
+			d := d
+			dev = &d
+		}
+	}
+	if dev == nil || !hasArchive(dev.Platform) {
+		return fmt.Errorf("%q has no database archive", name)
+	}
+	s.mu.Lock()
+	if s.running[name] {
+		s.mu.Unlock()
+		return errors.New("a backup of this device is already running")
+	}
+	s.running[name] = true
+	s.mu.Unlock()
+	go func() {
+		defer func() { s.mu.Lock(); delete(s.running, name); s.mu.Unlock() }()
+		creds, err := st.LoadCreds()
+		set, _ := st.LoadSettings()
+		stt := st.GetStatus(name)
+		if err != nil {
+			stt.ArcAt, stt.ArcErr = s.env.Now().Unix(), err.Error()
+		} else {
+			s.takeArchive(context.Background(), st, *dev, creds[dev.Credential], set, &stt)
+		}
+		st.SetStatus(name, stt)
+	}()
+	return nil
 }
 
 // RunNow pulls the named devices (all when none is named) on this node, whoever owns them: a person asked.
@@ -312,7 +386,7 @@ func (s *Service) RunNow(ctx context.Context, names []string) ([]Result, error) 
 		go func(d Device) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			r := s.Run(ctx, st, d)
+			r := s.Run(ctx, st, d) // Back up now: the text only, an archive takes long
 			mu.Lock()
 			res = append(res, r)
 			mu.Unlock()
@@ -345,7 +419,7 @@ func (s *Service) RunMine(ctx context.Context) (string, error) {
 		go func(d Device) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			r := s.Run(ctx, st, d)
+			r := s.run(ctx, st, d, true) // the scheduled run takes an archive that is due
 			mu.Lock()
 			res = append(res, r)
 			mu.Unlock()
@@ -389,7 +463,11 @@ func (s *Service) DeviceHealth() []Health {
 			continue
 		}
 		if stt := st.GetStatus(d.Name); stt.At != 0 {
-			out = append(out, Health{Device: d.Name, Bad: !stt.OK, Err: stt.Err})
+			h := Health{Device: d.Name, Bad: !stt.OK, Err: stt.Err}
+			if stt.OK && stt.ArcErr != "" {
+				h.Bad, h.Err = true, "the database archive: "+stt.ArcErr
+			}
+			out = append(out, h)
 		}
 	}
 	return out
@@ -403,6 +481,7 @@ type Info struct {
 	Latest     string `json:"latest,omitempty"`
 	Status     Status `json:"status"`
 	Owner      string `json:"owner,omitempty"`
+	Archives   int    `json:"archives,omitempty"` // database archives kept (Infoblox)
 }
 
 // Overview lists every device that is backed up or has been, with its newest version and last run.
@@ -424,7 +503,7 @@ func (s *Service) Overview() ([]Info, error) {
 	nodes := s.nodes()
 	for n, d := range have {
 		vs, _ := st.Versions(n)
-		in := Info{Device: d, Versions: len(vs), Status: st.GetStatus(n), Owner: Owner(nodes, n)}
+		in := Info{Device: d, Versions: len(vs), Status: st.GetStatus(n), Owner: Owner(nodes, n), Archives: len(st.Archives(n))}
 		if len(vs) > 0 {
 			in.LastChange, in.Latest = vs[len(vs)-1].At, vs[len(vs)-1].ID
 		}

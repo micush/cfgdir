@@ -295,7 +295,12 @@ func (s *Service) SetEncrypt(on bool) (int, error) {
 	}
 	st.Enc = on
 	st.Unseal()
-	return st.ConvertConfigs()
+	n, err := st.ConvertConfigs()
+	na, aerr := st.ConvertArchives()
+	if err == nil {
+		err = aerr
+	}
+	return n + na, err
 }
 
 // Reseal seals the logins, and the configurations when encryption at rest is on, again under the sealer's first key.  A file that is already under it is left alone.
@@ -325,6 +330,9 @@ func (st *Store) Reseal() error {
 	redo(st.ctl("creds.enc"), "creds")
 	if _, err := st.ConvertConfigs(); err != nil && firstErr == nil {
 		firstErr = err // sealed under the new key when encryption at rest is on, plain otherwise
+	}
+	if _, err := st.ConvertArchives(); err != nil && firstErr == nil {
+		firstErr = err
 	}
 	return firstErr
 }

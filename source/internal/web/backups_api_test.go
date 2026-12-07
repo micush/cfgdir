@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -219,13 +220,69 @@ func TestBackupEncryptAPI(t *testing.T) {
 	if b, ok := backupPlain("/", "configs/sw1/"+v.ID+".cfg"); !ok || string(b) != string(text) {
 		t.Fatalf("plain: %v %q", ok, b)
 	}
-	if b, ok := backupPlainBytes("sw1/"+v.ID+".cfg", onDisk); !ok || string(b) != string(text) {
-		t.Fatalf("zip: %v %q", ok, b)
+	fh, _ := os.Open(filepath.Join(root, "sw1", v.ID+".cfg"))
+	zr, ok := backupZipPlain("sw1/"+v.ID+".cfg", fh, int64(len(onDisk)))
+	fh.Close()
+	if zb, _ := io.ReadAll(zr); !ok || string(zb) != string(text) {
+		t.Fatalf("zip: %v %q", ok, zb)
 	}
 	if code, _, _ := bcall(t, w.handleBackupEncrypt, "POST", "/", `{"on":false}`); code != 200 {
 		t.Fatal("off")
 	}
 	if onDisk, _ = os.ReadFile(filepath.Join(root, "sw1", v.ID+".cfg")); string(onDisk) != string(text) {
 		t.Fatal("not plain after turning it off")
+	}
+}
+
+func TestBackupArchiveSealedDownloadAndZip(t *testing.T) {
+	root := t.TempDir()
+	svc := backup.NewService(backup.Env{Root: func() string { return root }, Secret: func() []byte { return []byte("k") }, StateDir: t.TempDir(),
+		Self: func() string { return "n" }, Alive: func() []string { return nil }})
+	backup.Svc = svc
+	defer func() { backup.Svc = nil }()
+	w := &WebServer{}
+	if code, _, _ := bcall(t, w.handleBackupKey, "POST", "/", `{"action":"set","passphrase":"a long enough phrase"}`); code != 200 {
+		t.Fatal("set")
+	}
+	if code, _, _ := bcall(t, w.handleBackupEncrypt, "POST", "/", `{"on":true}`); code != 200 {
+		t.Fatal("on")
+	}
+	st, _ := svc.Store()
+	data := append([]byte{0x1f, 0x8b}, make([]byte, 2<<20)...)
+	a, _, err := st.AddArchive("gm1", bytes.NewReader(data), time.Unix(1700000000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(root, "gm1", "archive", a.ID+".tar.gz")
+	if raw, _ := os.ReadFile(p); !backup.IsSealedStream(raw) {
+		t.Fatal("not sealed")
+	}
+	rc, ok := backupArchive("configs/gm1/archive/" + a.ID + ".tar.gz")
+	if !ok {
+		t.Fatal("download")
+	}
+	if got, _ := io.ReadAll(rc); !bytes.Equal(got, data) {
+		t.Fatal("download differs")
+	}
+	rc.Close()
+	fh, _ := os.Open(p)
+	defer fh.Close()
+	fi, _ := fh.Stat()
+	zr, ok := backupZipPlain("gm1/archive/"+a.ID+".tar.gz", fh, fi.Size())
+	if got, _ := io.ReadAll(zr); !ok || !bytes.Equal(got, data) {
+		t.Fatal("zip differs")
+	}
+	if _, ok := backupArchive("configs/gm1/archive/../x.tar.gz"); ok {
+		t.Fatal("a path that is not an archive")
+	}
+	// the settings API limits
+	if code, _, _ := bcall(t, w.handleBackupSettingsSet, "POST", "/", `{"archive_days":400}`); code != 400 {
+		t.Fatal("400 days")
+	}
+	if code, _, _ := bcall(t, w.handleBackupSettingsSet, "POST", "/", `{"archive_days":-1,"archive_keep":2}`); code != 200 {
+		t.Fatal("never")
+	}
+	if code, _, _ := bcall(t, w.handleBackupArchive, "POST", "/", `{"device":"nothere"}`); code != 400 {
+		t.Fatal("unknown device")
 	}
 }

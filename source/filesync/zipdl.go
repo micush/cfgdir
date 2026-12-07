@@ -42,9 +42,10 @@ func (f *Folder) WriteZip(w io.Writer, names []string, rootName string) (ZipStat
 	return f.WriteZipPlain(w, names, rootName, nil)
 }
 
-// WriteZipPlain is WriteZip with a hook: plain is given the folder-relative name and the content of each file, and may return other
-// content to put in the archive in its place (ok true), as for files that are sealed on this disk.
-func (f *Folder) WriteZipPlain(w io.Writer, names []string, rootName string, plain func(rel string, b []byte) ([]byte, bool)) (ZipStats, error) {
+// WriteZipPlain is WriteZip with a hook: plain is given the folder-relative name and the open file (at its start) of each file, and may
+// return other content to put in the archive in its place (ok true), as for files that are sealed on this disk.  If it reads from the file
+// and says false, the file is read again from its start.
+func (f *Folder) WriteZipPlain(w io.Writer, names []string, rootName string, plain func(rel string, fh *os.File, size int64) (io.Reader, bool)) (ZipStats, error) {
 	var st ZipStats
 	if len(names) == 0 || len(names) > MaxZipItems {
 		return st, fmt.Errorf("%w: between 1 and %d names", ErrBadName, MaxZipItems)
@@ -165,7 +166,7 @@ func cleanTop(s string) string {
 
 // zipFile adds one plain file.  A file that cannot be opened (or has become a link) is counted and left out; a failure to write to the
 // archive ends it.
-func (f *Folder) zipFile(zw *zip.Writer, p, name string, st *ZipStats, plain func(string, []byte) ([]byte, bool)) error {
+func (f *Folder) zipFile(zw *zip.Writer, p, name string, st *ZipStats, plain func(rel string, fh *os.File, size int64) (io.Reader, bool)) error {
 	fh, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		st.Skipped++
@@ -186,33 +187,23 @@ func (f *Folder) zipFile(zw *zip.Writer, p, name string, st *ZipStats, plain fun
 	if packed(name) {
 		h.Method = zip.Store
 	}
-	if plain != nil && info.Size() <= 32<<20 {
+	if plain != nil {
 		if rel, rerr := filepath.Rel(f.root, p); rerr == nil {
-			if raw, rerr := io.ReadAll(io.LimitReader(fh, info.Size())); rerr == nil {
-				if b, ok := plain(filepath.ToSlash(rel), raw); ok {
-					h.UncompressedSize64 = uint64(len(b))
-					zf, err := zw.CreateHeader(h)
-					if err != nil {
-						return err
-					}
-					n, err := zf.Write(b)
-					st.Bytes += int64(n)
-					if err != nil {
-						return err
-					}
-					st.Files++
-					return nil
-				}
-				zf, err := zw.CreateHeader(h)
+			if r, ok := plain(filepath.ToSlash(rel), fh, info.Size()); ok {
+				zf, err := zw.CreateHeader(h) // the sizes are the content's, which the writer works out
 				if err != nil {
 					return err
 				}
-				n, err := zf.Write(raw)
-				st.Bytes += int64(n)
+				n, err := io.Copy(zf, r)
+				st.Bytes += n
 				if err != nil {
 					return err
 				}
 				st.Files++
+				return nil
+			}
+			if _, err := fh.Seek(0, io.SeekStart); err != nil {
+				st.Skipped++
 				return nil
 			}
 		}

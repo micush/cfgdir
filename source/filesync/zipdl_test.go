@@ -154,9 +154,11 @@ func TestZipPlainHook(t *testing.T) {
 	zipPut(t, f, "d/sealed.cfg", "SEALED-BYTES")
 	zipPut(t, f, "d/other.txt", "as it is")
 	var buf bytes.Buffer
-	st, err := f.WriteZipPlain(&buf, []string{"d"}, "docs", func(rel string, b []byte) ([]byte, bool) {
-		if rel == "d/sealed.cfg" && string(b) == "SEALED-BYTES" {
-			return []byte("the text that is longer than the sealed bytes"), true
+	st, err := f.WriteZipPlain(&buf, []string{"d"}, "docs", func(rel string, fh *os.File, size int64) (io.Reader, bool) {
+		b := make([]byte, 4)
+		io.ReadFull(fh, b) // looks at the start, then says no for the other file: it is read again whole
+		if rel == "d/sealed.cfg" && string(b) == "SEAL" {
+			return strings.NewReader("the text that is longer than the sealed bytes"), true
 		}
 		return nil, false
 	})

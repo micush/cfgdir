@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"cfgdir/internal/backup"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -47,6 +46,16 @@ func (w *WebServer) handleFilesDownload(rw http.ResponseWriter, r *http.Request,
 		return
 	}
 	defer fh.Close()
+	if rc, ok := backupArchive(q.Get("path")); ok { // a database archive: as the platform made it, whether or not it is sealed on disk
+		defer rc.Close()
+		files.FdNoDeadlines(rw)
+		rw = files.FdDownloadTo(rw, r)
+		rw.Header().Set("Content-Type", "application/octet-stream")
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
+		rw.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(st.Name()))
+		io.Copy(rw, rc)
+		return
+	}
 	if plain, ok := backupPlain(f.Cfg.ID, q.Get("path")); ok { // a backup: the text, not the sealed file
 		rw.Header().Set("Content-Type", "application/octet-stream")
 		rw.Header().Set("X-Content-Type-Options", "nosniff")
@@ -106,12 +115,7 @@ func (w *WebServer) handleFilesZip(rw http.ResponseWriter, r *http.Request, s *c
 	h.Set("Content-Type", "application/zip")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(out+".zip"))
-	st, err := f.F.WriteZipPlain(files.FdDownloadTo(rw, r), names, f.Cfg.ID, func(rel string, raw []byte) ([]byte, bool) {
-		if !backup.IsSealed(raw) {
-			return nil, false
-		}
-		return backupPlainBytes(rel, raw) // a sealed backup goes into the archive as the text it holds
-	})
+	st, err := f.F.WriteZipPlain(files.FdDownloadTo(rw, r), names, f.Cfg.ID, backupZipPlain)
 	if err != nil {
 		core.Warnf("files: %s: zip for %s stopped: %v", f.Cfg.ID, s.User, err) // the status line is sent: all that is left is to cut the stream
 		panic(http.ErrAbortHandler)

@@ -14,6 +14,9 @@ var maskKey = regexp.MustCompile(`(?i)^\s*(?:set\s+)?(?:\S+\s+)*?(?:key|username
 // xmlSecret is a PAN-OS element that holds a secret: its text is hidden, the tag is kept.
 var xmlSecret = regexp.MustCompile(`(?i)(<(?:phash|password|passphrase|secret|key|private-key|community|auth-password|priv-password|pre-shared-key|shared-secret|api-key|client-secret|authentication-key|enc-key|md5|sha1)(?:\s[^>]*)?>)[^<]+(</)`)
 
+// jsonSecret is a field of a JSON object (an Infoblox export line) whose name says it holds a secret: its string value is hidden.
+var jsonSecret = regexp.MustCompile(`(?i)("[a-z0-9_:-]*(?:password|passwd|secret|key|token|community|psk|credential)[a-z0-9_:-]*"\s*:\s*)"(?:[^"\\]|\\.)*"`)
+
 // Mask returns text with the value of every secret replaced by <hidden>.
 func Mask(b []byte) []byte {
 	lines := strings.Split(string(b), "\n")
@@ -30,6 +33,10 @@ func Mask(b []byte) []byte {
 				inKey = false
 			}
 			lines[i] = ""
+			continue
+		}
+		if strings.HasPrefix(t, "{\"") {
+			lines[i] = jsonSecret.ReplaceAllString(l, `${1}"<hidden>"`)
 			continue
 		}
 		if strings.Contains(l, "</") {

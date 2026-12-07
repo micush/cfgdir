@@ -80,10 +80,12 @@ VIEWS.backups = (() => {
     try { d = (await api("GET", "/api/backups/versions?device=" + encodeURIComponent(dev))).data; } catch (e) { if (e.status === 423) { dev = null; showUnlock(); } else fill(body, note(e.message, true)); return; }
     if (my !== seq) return;
     versions = d.versions.slice().reverse();   // newest first
+    archives = (d.archives || []).slice().reverse();
     if (!picked.size || ![...picked].every((id) => versions.some((v) => v.id === id))) picked = new Set(versions.slice(0, 2).map((v) => v.id));
     drawDevice(d.status);
     if (picked.size >= 2) compare();
   }
+  let archives = [];
   function back() { dev = null; devInfo = null; cmp = null; picked = new Set(); loadList(); }
   function drawDevice(status) {
     const rows = versions.map((v, i) => h("tr", {},
@@ -99,6 +101,7 @@ VIEWS.backups = (() => {
         h("span", { class: "muted" }, devInfo.platform + " · " + (devInfo.address || "")), h("span", { class: "grow" }),
         readOnly() ? null : h("button", { class: "btn small", type: "button", onclick: (e) => runNow([dev], e.currentTarget) }, "Back up now")),
       status && status.at && !status.ok ? note("Last backup failed " + ago(status.at) + ": " + status.err, true) : null,
+      status && status.arc_err ? note("The last database archive failed " + ago(status.arc_at) + ": " + status.arc_err, true) : null,
       versions.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
         h("thead", {}, h("tr", {}, [h("th", {}), h("th", {}, "First seen"), h("th", {}, "Hash"), h("th", { class: "num" }, "Stored size"), h("th", {})])), h("tbody", {}, rows))) : note("No version stored yet."),
       versions.length > 1 ? h("div", { class: "toolbar" }, cmpBtn, h("span", { class: "muted" }, "Pick two to twelve; they are compared in order, oldest to newest."),
@@ -108,7 +111,26 @@ VIEWS.backups = (() => {
           [3, 10, 25, 100000].map((n) => h("option", { value: n, selected: n === opts.ctx }, n === 100000 ? "whole file" : n + " lines of context"))),
         h("select", { "aria-label": "Layout", onchange: (e) => { opts.split = e.target.value === "split"; if (cmp) drawCmp(); } },
           h("option", { value: "unified", selected: !opts.split }, "Unified"), h("option", { value: "split", selected: opts.split }, "Side by side"))) : null,
-      cmpOut);
+      cmpOut,
+      archiveBox());
+  }
+  // Infoblox: the grid database archive, which the platform can restore from (the versions above are a readable record only)
+  function archiveBox() {
+    if (!devInfo || (devInfo.platform || "").toLowerCase() !== "infoblox") return null;
+    const out = h("span", { class: "muted" });
+    const go = h("button", { class: "btn small", type: "button", onclick: async () => {
+      go.disabled = true;
+      try { await api("POST", "/api/backups/archive", { device: dev }); out.textContent = "Started. It can take a while; this page shows it when it is done."; }
+      catch (e) { out.textContent = e.message; go.disabled = false; }
+    } }, "Archive the database now");
+    return h("div", { class: "arch" },
+      h("h3", {}, "Database archives"),
+      h("p", { class: "hint" }, "The versions above are a readable record of the objects. An archive is the grid's own backup, the one to restore from; it is taken on the schedule in Settings ▸ Backups ▸ Devices."),
+      archives.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
+        h("thead", {}, h("tr", {}, [h("th", {}, "Taken"), h("th", { class: "num" }, "Stored size"), h("th", {})])),
+        h("tbody", {}, archives.map((a) => h("tr", {}, h("td", {}, when(a.at)), h("td", { class: "num" }, size(a.bytes)),
+          h("td", {}, h("a", { class: "btn small", href: route("/api/backups/archive?device=" + encodeURIComponent(dev) + "&id=" + a.id), download: dev + "-" + a.id + ".tar.gz" }, "Download"))))))) : note("No archive yet."),
+      readOnly() ? null : h("div", { class: "toolbar" }, go, out));
   }
   let cmpOut;
   async function view(v) {

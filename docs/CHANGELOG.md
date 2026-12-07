@@ -10,6 +10,23 @@ Newest first. Each release is a whole number. The entries from v1 to v37 are kep
 - **Devices** come from indir, are added by hand, or both. **Logins** are always made here.
 - Only the management GUI is served to people. The gateway addresses answer `/mcp` and nothing else.
 
+## [v51] - 2026-12-07 — Infoblox
+
+### Added
+- Platform **infoblox** (a grid master, by the WAPI; the login is a user name and a password). Each run reads the grid's objects and stores a readable, sorted, one-object-per-line list (grid, members, zones, networks, ranges, fixed addresses, DHCP options and filters, admin groups, extensible attributes, and the DNS records). The newest WAPI version the grid offers is used, results are paged, a type the grid lacks or the login may not read is noted in the text and skipped, and a wrong login or an answer that is not an export fails the run. Secrets in it (keys, passwords, communities) are hidden in the MCP and Compare views like others.
+- The **database archive** (`fileop getgriddata`, type BACKUP, then `downloadcomplete`): streamed to disk under a temporary name, refused if it is not a gzip file, kept in `<device>/archive/`. Taken by the scheduled run when due (every week by default; every day to every 30 days, or never), not by Back up now; **Archive the database now** on the device's page starts one in the background. The newest 4 are kept by default. A failed archive does not fail the text backup but shows on the device's page and raises **Device backup failed**.
+- Settings ▸ Backups ▸ Devices: *Database archive* (how often), *Archives kept*, and *Leave the DNS records out of the export*.
+- The device's page lists the archives with Download. The Files page and zip downloads give an archive as the platform made it.
+- Encryption at rest covers archives: they are sealed in 1 MiB chunks (AES-256-GCM, each chunk tied to its place and the last one marked, so a cut file is refused), so a multi-gigabyte archive never needs to fit in memory. Turning encryption on or off, and a new passphrase, convert them like the configurations.
+
+### Limits
+- Written from Infoblox's WAPI documentation and tested against a simulated grid master only. The download address the grid returns is used for its path only; the request goes to the device's own address.
+- An archive is copied to every node by the file sync, so each needs the disk.
+
+### Verified
+- In a browser against a fake grid master: the export is stored, the archive is taken from the device page, listed and downloaded as a gzip file. Back up now took an archive by mistake there; fixed, with a test.
+- Go tests: the export (paging, order, big numbers, 400/403 types, wrong login, no records), the archive (taken once when due, not again, not by Back up now, failed download not stored, appliance told it is done, sealed and unsealed, re-sealed after a passphrase change), the chunked seal (sizes around the chunk, wrong key, wrong name, cut and flipped files), the download and zip of a sealed archive, masking.
+
 ## [v50] - 2026-12-07 — How many devices are backed up at once is a setting
 
 ### Added

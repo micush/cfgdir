@@ -99,22 +99,32 @@ const BackupSettings = (() => {
       const s = d.settings;
       excl = h("input", { type: "text", value: (s.exclude || []).join(", "), placeholder: "names, comma separated", disabled: ro() });
       const keep = h("input", { type: "number", min: "1", step: "1", value: s.keep ? String(s.keep) : "", placeholder: "all", disabled: ro() });
+      const arc = h("select", { "aria-label": "Take an Infoblox database archive", disabled: ro() },
+        [["1", "Every day"], ["3", "Every 3 days"], ["7", "Every week"], ["14", "Every 2 weeks"], ["30", "Every 30 days"], ["-1", "Never"]]
+          .map(([v, l]) => h("option", { value: v, selected: v === String(s.archive_days || 7) }, l)));
+      const arck = h("input", { type: "number", min: "1", step: "1", value: s.archive_keep ? String(s.archive_keep) : "", placeholder: "4", disabled: ro() });
+      const norec = h("input", { type: "checkbox", checked: !!s.infoblox_no_records, disabled: ro(), "aria-label": "Leave the DNS records out of the Infoblox export" });
       const par = h("input", { type: "number", min: "1", max: "64", step: "1", value: s.parallel ? String(s.parallel) : "", placeholder: "8", disabled: ro() });
       const out = msg();
       const save = async () => {
-        const k = keep.value.trim(), pv = par.value.trim();
+        const k = keep.value.trim(), pv = par.value.trim(), ak = arck.value.trim();
+        if (ak && !/^[1-9]\d{0,3}$/.test(ak)) { say(out, "Archives kept is a number, 1 or more; empty is 4.", true); return; }
         if (pv && !/^([1-9]|[1-5]\d|6[0-4])$/.test(pv)) { say(out, "Devices at once is a number from 1 to 64; empty is 8.", true); return; }
         if (k && !/^[1-9]\d{0,5}$/.test(k)) { say(out, "Keep is a number of backups, 1 or more; empty keeps all.", true); return; }
-        const next = Object.assign({}, d.settings, { exclude: excl.value.split(",").map((x) => x.trim()).filter(Boolean), keep: k ? Number(k) : 0, parallel: pv ? Number(pv) : 0 });
+        const next = Object.assign({}, d.settings, { exclude: excl.value.split(",").map((x) => x.trim()).filter(Boolean), keep: k ? Number(k) : 0, parallel: pv ? Number(pv) : 0, archive_days: Number(arc.value) === 7 ? 0 : Number(arc.value), archive_keep: ak ? Number(ak) : 0, infoblox_no_records: norec.checked });
         try { await api("POST", "/api/backups/settings", next); d.settings = next; saved(out, "Saved."); } catch (e) { say(out, e.message, true); }
       };
-      for (const el of [excl, keep, par]) {
+      for (const el of [excl, keep, par, arc, arck, norec]) {
         el.addEventListener("change", save);
         el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
       }
       return card("Devices",
         h("div", { class: "grid" }, field("Backups to keep", keep, "Newest of each. Empty: all."), field("Never back up", excl, "Names, comma separated.")),
         h("div", { class: "grid" }, field("Devices at once", par, "How many a node backs up at the same time. Empty: 8.")),
+        h("h3", {}, "Infoblox"),
+        h("div", { class: "grid" }, field("Database archive", arc, "The grid's own backup, to restore from."),
+          field("Archives kept", arck, "Newest of each. Empty: 4.")),
+        h("label", { class: "f check" }, norec, " Leave the DNS records out of the export (the archive has them)"),
         out);
     }
 

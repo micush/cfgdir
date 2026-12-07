@@ -1,10 +1,13 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -67,7 +70,11 @@ func (w *WebServer) handleBackupVersions(rw http.ResponseWriter, r *http.Request
 	if vs == nil {
 		vs = []backup.Version{}
 	}
-	okData(rw, map[string]any{"versions": vs, "status": st.GetStatus(dev)})
+	as := st.Archives(dev)
+	if as == nil {
+		as = []backup.Archive{}
+	}
+	okData(rw, map[string]any{"versions": vs, "status": st.GetStatus(dev), "archives": as})
 }
 
 func (w *WebServer) handleBackupVersion(rw http.ResponseWriter, r *http.Request, s *core.Session) {
@@ -250,6 +257,10 @@ func (w *WebServer) handleBackupSettingsSet(rw http.ResponseWriter, r *http.Requ
 		core.JsonError(rw, http.StatusBadRequest, fmt.Sprintf("devices at once must be 1 to %d (empty: %d)", backup.MaxParallel, backup.DefaultParallel))
 		return
 	}
+	if set.ArchiveDays < -1 || set.ArchiveDays > 365 || set.ArchiveKeep < 0 || set.ArchiveKeep > 1000 {
+		core.JsonError(rw, http.StatusBadRequest, "archive every: 1 to 365 days (-1: never); archives kept: 1 or more")
+		return
+	}
 	if set.Keep < 0 || set.Keep > 100000 {
 		core.JsonError(rw, http.StatusBadRequest, "keep is a number of backups, 1 or more (empty: all)")
 		return
@@ -402,26 +413,60 @@ func backupPlain(folder, p string) (b []byte, ok bool) {
 	return b, err == nil
 }
 
-// backupPlainBytes opens a sealed backup that was read from disk (rel is its path in the folder) for the zip download.
-func backupPlainBytes(rel string, raw []byte) ([]byte, bool) {
+// backupZipPlain is the zip download's hook: a sealed backup (a text one or a database archive) goes into the archive as what it holds.
+// fh is at its start; ok false leaves the file as it is.
+func backupZipPlain(rel string, fh *os.File, size int64) (io.Reader, bool) {
 	if backup.Svc == nil {
 		return nil, false
 	}
+	head := make([]byte, 9)
+	n, _ := fh.ReadAt(head, 0)
 	segs := strings.Split(rel, "/")
-	n := len(segs)
-	if n < 2 {
+	l := len(segs)
+	switch {
+	case backup.IsSealed(head[:n]) && size <= 32<<20 && l >= 2:
+		m := backupFileRE.FindStringSubmatch(segs[l-1])
+		st, err := backup.Svc.Store()
+		if m == nil || err != nil {
+			return nil, false
+		}
+		raw, err := io.ReadAll(io.LimitReader(fh, size))
+		if err != nil {
+			return nil, false
+		}
+		b, err := st.S.Open(raw, segs[l-2]+"/"+m[1])
+		return bytes.NewReader(b), err == nil
+	case backup.IsSealedStream(head[:n]) && l >= 3 && segs[l-2] == "archive":
+		m := backupArchiveRE.FindStringSubmatch(segs[l-1])
+		st, err := backup.Svc.Store()
+		if m == nil || err != nil {
+			return nil, false
+		}
+		r, err := st.S.OpenStream(fh, segs[l-3]+"/archive/"+m[1])
+		return r, err == nil
+	}
+	return nil, false
+}
+
+var backupArchiveRE = regexp.MustCompile(`^(\d{4}-\d\d-\d\d-\d{6})\.tar\.gz$`)
+
+// backupArchive opens a database archive that the file browser asks for (configs/<device>/archive/<id>.tar.gz), opened if it is sealed.
+func backupArchive(p string) (io.ReadCloser, bool) {
+	if backup.Svc == nil {
 		return nil, false
 	}
-	m := backupFileRE.FindStringSubmatch(segs[n-1])
-	if m == nil {
+	segs := strings.Split(strings.Trim(p, "/"), "/")
+	l := len(segs)
+	if l < 3 || segs[l-2] != "archive" {
 		return nil, false
 	}
+	m := backupArchiveRE.FindStringSubmatch(segs[l-1])
 	st, err := backup.Svc.Store()
-	if err != nil {
+	if m == nil || err != nil {
 		return nil, false
 	}
-	b, err := st.S.Open(raw, segs[n-2]+"/"+m[1])
-	return b, err == nil
+	rc, err := st.OpenArchive(segs[l-3], m[1])
+	return rc, err == nil
 }
 
 // Pick is one stored configuration: a device and a version.
@@ -496,4 +541,46 @@ func (w *WebServer) handleBackupEncrypt(rw http.ResponseWriter, r *http.Request,
 	}
 	files.FdAudit(s, "backup: encryption of the stored configurations %s (%d file(s) converted)", map[bool]string{true: "on", false: "off"}[in.On], n)
 	okData(rw, map[string]int{"converted": n})
+}
+
+// handleBackupArchive starts a database archive of one device now (it runs on in the background; the device's status shows how it went).
+func (w *WebServer) handleBackupArchive(rw http.ResponseWriter, r *http.Request, s *core.Session) {
+	svc, _ := backupStore(rw)
+	if svc == nil {
+		return
+	}
+	var in struct {
+		Device string `json:"device"`
+	}
+	if !core.ReadJSON(rw, r, 1<<10, &in) {
+		return
+	}
+	if err := svc.ArchiveNow(in.Device); err != nil {
+		core.JsonError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	files.FdAudit(s, "backup: started a database archive of %s", in.Device)
+	okData(rw, map[string]bool{"started": true})
+}
+
+// handleBackupArchiveGet sends one database archive as the platform made it (opened if it is sealed on disk).
+func (w *WebServer) handleBackupArchiveGet(rw http.ResponseWriter, r *http.Request, s *core.Session) {
+	_, st := backupStore(rw)
+	if st == nil {
+		return
+	}
+	dev, id := r.URL.Query().Get("device"), r.URL.Query().Get("id")
+	rc, err := st.OpenArchive(dev, id)
+	if err != nil {
+		core.JsonError(rw, http.StatusNotFound, err.Error())
+		return
+	}
+	defer rc.Close()
+	files.FdAudit(s, "backup: downloaded the database archive %s %s", dev, id)
+	files.FdNoDeadlines(rw)
+	rw = files.FdDownloadTo(rw, r)
+	rw.Header().Set("Content-Type", "application/octet-stream")
+	rw.Header().Set("X-Content-Type-Options", "nosniff")
+	rw.Header().Set("Content-Disposition", `attachment; filename="`+dev+"-"+id+`.tar.gz"`)
+	io.Copy(rw, rc)
 }

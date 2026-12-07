@@ -39,3 +39,16 @@ end
 		t.Errorf("community leaked:\n%s", out)
 	}
 }
+
+func TestMaskInfobloxJSON(t *testing.T) {
+	in := `{"_ref":"member/x","host_name":"gm1","tsig_key":"AbCd==","shared_secret":"s3cret","snmp_community":"public","name":"keep"}` + "\n"
+	out := string(Mask([]byte(in)))
+	for _, bad := range []string{"AbCd==", "s3cret", "public"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("%q left in %s", bad, out)
+		}
+	}
+	if !strings.Contains(out, `"host_name":"gm1"`) || !strings.Contains(out, `"name":"keep"`) || !strings.Contains(out, `"tsig_key":"<hidden>"`) {
+		t.Fatal(out)
+	}
+}
