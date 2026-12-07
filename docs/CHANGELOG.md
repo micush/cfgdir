@@ -10,6 +10,17 @@ Newest first. Each release is a whole number. The entries from v1 to v37 are kep
 - **Devices** come from indir, are added by hand, or both. **Logins** are always made here.
 - Only the management GUI is served to people. The gateway addresses answer `/mcp` and nothing else.
 
+## [v46] - 2026-12-06 — README: backups are plain text, only the logins are sealed
+
+### Fixed
+- The README (v45) said the stored configurations are sealed with AES-256-GCM and that a lost passphrase means unreadable backups. Both are wrong since v28: a backup on disk is the configuration as plain text, and the passphrase seals only the device logins (and is kept, sealed under the cluster secret, since v26). The Encryption paragraph and the Status table now say so, and that whoever can read the folder or the disk can read the configurations.
+
+### Verified
+- Against `internal/backup/store.go` (a version is written as it is) and the text of the settings page and its help, which already said so.
+
+### Not verified
+- No code changed. The README's description of the TLS and signing between nodes is filedir's and was not re-checked here.
+
 ## [v45] - 2026-12-06 — README and changelog cleaned up
 
 ### Changed
