@@ -1,5 +1,13 @@
 # Changelog
 
+## [v59] - 2026-12-07 — The menu says Backup
+
+### Changed
+- Monitor ▸ Backups: the right-click item is "Backup", not "Back up". Help and README match.
+
+### Verified
+- gofmt, build, vet, race and CGO-off tests pass; cross-builds for amd64, arm64, arm, 386, riscv64.
+
 ## [v58] - 2026-12-07 — Infoblox archive download
 
 ### Fixed

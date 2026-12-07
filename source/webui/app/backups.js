@@ -45,7 +45,7 @@ VIEWS.backups = (() => {
     if (!(d.devices || []).length) out.push(h("div", { class: "empty" }, "No devices yet."));
     else out.push(h("div", { class: "scroll" }, h("table", { class: "fstat" },
       h("thead", {}, h("tr", {}, ["Device", "Platform", "Address", "Versions", "Last change", "Last backup"].map((x, i) => h("th", { class: i === 3 ? "num" : "" }, x)))),
-      h("tbody", {}, rows.map((x) => h("tr", readOnly() || x.source === "removed" ? {} : { tabindex: "0", oncontextmenu: rowMenu([["Back up", () => runNow([x.name])]]) },
+      h("tbody", {}, rows.map((x) => h("tr", readOnly() || x.source === "removed" ? {} : { tabindex: "0", oncontextmenu: rowMenu([["Backup", () => runNow([x.name])]]) },
         h("td", {}, h("a", { href: "#backups", onclick: (e) => { e.preventDefault(); openDevice(x); } }, x.name)),
         h("td", {}, x.platform || "–"), h("td", { class: "mono" }, x.address || "–"),
         h("td", { class: "num" }, String(x.versions)),
@@ -133,7 +133,7 @@ VIEWS.backups = (() => {
     } }, "Archive the database now");
     return h("div", { class: "arch" },
       h("h3", {}, "Database archives"),
-      h("p", { class: "hint" }, "The versions above are a readable record. An archive is the platform's own backup, the one to restore from; it is taken by Back up and on the schedule in Settings ▸ Backups ▸ Devices."),
+      h("p", { class: "hint" }, "The versions above are a readable record. An archive is the platform's own backup, the one to restore from; it is taken by Backup and on the schedule in Settings ▸ Backups ▸ Devices."),
       archives.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" },
         h("thead", {}, h("tr", {}, [h("th", {}, "Taken"), h("th", { class: "num" }, "Stored size")])),
         h("tbody", {}, archives.map((a) => h("tr", { tabindex: "0", oncontextmenu: rowMenu([["Download", () => download("/api/backups/archive?device=" + encodeURIComponent(dev) + "&id=" + a.id, dev + "-" + a.id + (a.ext || ".tar.gz"))]]) },
