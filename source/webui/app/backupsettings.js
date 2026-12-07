@@ -141,17 +141,17 @@ const BackupSettings = (() => {
           port.addEventListener("change", () => { r.port = port.value ? Number(port.value) : 0; save(); });
           const ins = h("input", { type: "checkbox", checked: !!r.insecure, "aria-label": "Do not check the host key or certificate", title: "Do not check the host key or certificate", disabled: ro() });
           ins.addEventListener("change", () => { r.insecure = ins.checked; save(); });
-          return h("tr", {}, h("td", {}, text(r, "name", "Name", "name")), h("td", {}, plat), h("td", {}, text(r, "address", "Address", "host or address")), h("td", {}, port),
-            h("td", {}, text(r, "credential", "Login", "login name")), h("td", { class: "ctr" }, ins),
-            h("td", {}, ro() ? null : h("button", { class: "btn small", type: "button", onclick: () => { rows.splice(rows.indexOf(r), 1); draw(); save(); } }, "Remove")));
+          return h("tr", { tabindex: "0", oncontextmenu: ro() ? null : rowMenu([["Delete", () => { rows.splice(rows.indexOf(r), 1); draw(); save(); }]]) }, h("td", {}, text(r, "name", "Name", "name")), h("td", {}, plat), h("td", {}, text(r, "address", "Address", "host or address")), h("td", {}, port),
+            h("td", {}, text(r, "credential", "Login", "login name")), h("td", { class: "ctr" }, ins));
         }));
       };
       draw();
       const add = h("button", { class: "btn small", type: "button", disabled: ro(), onclick: () => { rows.push({ name: "", platform: platforms[0] || "", address: "", credential: "" }); draw(); } }, "Add a device");
       return card("Devices added here",
         rows.length || !ro() ? h("div", { class: "scroll" }, h("table", { class: "fstat bset-dev" },
-          h("thead", {}, h("tr", {}, ["Name", "Platform", "Address", "Port", "Login", "No check", ""].map((x) => h("th", {}, x)))), body)) : null,
-        credNames, h("div", { class: "toolbar" }, add, out));
+          h("thead", {}, h("tr", {}, ["Name", "Platform", "Address", "Port", "Login", "No check"].map((x) => h("th", {}, x)))), body)) : null,
+        credNames, h("div", { class: "toolbar" }, add, out),
+        h("p", { class: "hint" }, "Right-click a device to delete it."));
     }
 
     // the logins: by name; a device names the login it uses.  A secret is never sent back, so an empty box keeps what is stored.
@@ -169,10 +169,10 @@ const BackupSettings = (() => {
       };
       const edit = (c) => { nm.value = c.name; user.value = c.username || ""; pw.value = ""; tok.value = ""; };
       const drawList = () => {
-        clear(list).append(...creds.map((c) => h("tr", {},
+        const del = (c) => { if (!confirm("Delete the login " + c.name + "?\n\nDevices that name it can no longer be backed up until it is made again.")) return; if (nm.value === c.name) edit({ name: "" }); post({ name: c.name, delete: true }, "Deleted."); };
+        clear(list).append(...creds.map((c) => h("tr", { tabindex: "0", oncontextmenu: ro() ? null : rowMenu([["Delete", () => del(c)]]) },
           h("td", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); edit(c); } }, c.name)),
-          h("td", {}, c.username || "–"), h("td", {}, c.password ? "set" : "–"), h("td", {}, c.token ? "set" : "–"),
-          h("td", {}, ro() ? null : h("button", { class: "btn small", type: "button", onclick: () => { if (nm.value === c.name) edit({ name: "" }); post({ name: c.name, delete: true }, "Removed."); } }, "Remove")))));
+          h("td", {}, c.username || "–"), h("td", {}, c.password ? "set" : "–"), h("td", {}, c.token ? "set" : "–"))));
       };
       drawList();
       // written when a field is left: a new login once it has a name and something to log in with, an existing one on any change
@@ -193,11 +193,12 @@ const BackupSettings = (() => {
       for (const el of [nm, user, pw, tok]) el.addEventListener("change", save);
       for (const el of [nm, user, pw]) el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
       return card("Logins",
-        creds.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" }, h("thead", {}, h("tr", {}, ["Name", "User", "Password", "Key or token", ""].map((x) => h("th", {}, x)))), list)) : null,
+        creds.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" }, h("thead", {}, h("tr", {}, ["Name", "User", "Password", "Key or token"].map((x) => h("th", {}, x)))), list)) : null,
         h("div", { class: "loginform" },
           h("div", { class: "grid c3" }, field("Name", nm, "What a device names."), field("User", user), field("Password", pw, "Empty keeps the stored one.")),
           field("Key or token", tok, "Empty keeps the stored one."),
-          out));
+          out),
+        creds.length && !ro() ? h("p", { class: "hint" }, "Right-click a login to delete it.") : null);
     }
 
     async function draw() {

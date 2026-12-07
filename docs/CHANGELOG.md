@@ -10,6 +10,14 @@ Newest first. Each release is a whole number. The entries from v1 to v37 are kep
 - **Devices** come from indir, are added by hand, or both. **Logins** are always made here.
 - Only the management GUI is served to people. The gateway addresses answer `/mcp` and nothing else.
 
+## [v48] - 2026-12-07 — Delete from the right-click menu
+
+### Changed
+- Settings ▸ Backups: the Remove button on every login and every device added by hand is gone. Right-click the row and choose **Delete**, as on the other pages. A login asks first, since devices that name it stop being backed up; a device is deleted at once, as Remove was. The row also takes the context-menu key.
+
+### Verified
+- In a live browser: right-click on a login row shows Delete, it asks, and the row goes; the Remove buttons are gone from both tables.
+
 ## [v47] - 2026-12-07 — Optional encryption at rest for the stored configurations
 
 ### Added
