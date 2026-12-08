@@ -148,7 +148,7 @@ VIEWS.backups = (() => {
     dlg.addEventListener("close", () => dlg.remove());
     document.body.append(dlg); dlg.showModal();
     try {
-      const res = await fetch(route("/api/backups/version?device=" + encodeURIComponent(dev) + "&id=" + v.id), { credentials: "same-origin" });
+      const res = await fetch(route("/api/backups/version?view=1&device=" + encodeURIComponent(dev) + "&id=" + v.id), { credentials: "same-origin" });
       if (!res.ok) throw new Error((await res.json()).error || res.statusText);
       const t = await res.text();
       pre.textContent = t.length > 2000000 ? t.slice(0, 2000000) + "\n… (cut: download the file for the rest)" : t;

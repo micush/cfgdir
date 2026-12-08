@@ -92,6 +92,9 @@ func (w *WebServer) handleBackupVersion(rw http.ResponseWriter, r *http.Request,
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	rw.Header().Set("Content-Disposition", `attachment; filename="`+dev+"-"+id+`.txt"`)
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Query().Get("view") == "1" { // for reading on the page; a download is the text as stored
+		b = backup.Pretty(b)
+	}
 	rw.Write(b)
 }
 
@@ -105,7 +108,7 @@ func DiffOf(st *backup.Store, dev, a, b string, noise bool, ctxLines int) (backu
 	if err != nil {
 		return backup.Diff{}, err
 	}
-	return backup.Compare(pa, pb, noise, ctxLines), nil
+	return backup.Compare(backup.Pretty(pa), backup.Pretty(pb), noise, ctxLines), nil
 }
 
 func atoiDef(s string, def int) int {
@@ -510,7 +513,7 @@ func (w *WebServer) handleBackupDiffs(rw http.ResponseWriter, r *http.Request, s
 		if err == nil {
 			var pb []byte
 			if pb, err = st.Read(b.Device, b.ID); err == nil {
-				out = append(out, PickStep{From: a, To: b, Diff: backup.Compare(pa, pb, in.Noise, in.Context)})
+				out = append(out, PickStep{From: a, To: b, Diff: backup.Compare(backup.Pretty(pa), backup.Pretty(pb), in.Noise, in.Context)})
 			}
 		}
 		if err != nil {

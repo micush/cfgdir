@@ -103,6 +103,7 @@ func backupMCPTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
+				b = backup.Pretty(b) // XML in one line is laid out; before Mask, which works by lines
 				if !(c.s != nil && c.s.Raw) {
 					b = backup.Mask(b)
 				}
@@ -161,6 +162,7 @@ func backupMCPTools() []mcpTool {
 				if !ok {
 					noise = true
 				}
+				pa, pb = backup.Pretty(pa), backup.Pretty(pb)
 				if !(c.s != nil && c.s.Raw) {
 					pa, pb = backup.Mask(pa), backup.Mask(pb)
 				}

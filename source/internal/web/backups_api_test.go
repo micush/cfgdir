@@ -114,6 +114,22 @@ func TestBackupAPI(t *testing.T) {
 	if rw.Code != 200 || !strings.Contains(rw.Body.String(), "$9$TOPSECRET") || rw.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("download: %d %s", rw.Code, rw.Body.String())
 	}
+	// view=1 is for reading: XML in one line is laid out; the download stays as stored
+	st0, err := backup.Svc.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st0.Add("fw_1", []byte("<config><a><b>1</b></a></config>"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	fwv, _ := st0.Versions("fw_1")
+	for q, want := range map[string]string{"": "<config><a><b>1</b></a></config>", "&view=1": "<config>\n  <a>\n    <b>1</b>\n  </a>\n</config>"} {
+		rec := httptest.NewRecorder()
+		w.handleBackupVersion(rec, httptest.NewRequest("GET", "/?device=fw_1&id="+fwv[0].ID+q, nil), &core.Session{User: "tester"})
+		if got := strings.TrimSpace(rec.Body.String()); got != want {
+			t.Fatalf("view %q: %q", q, got)
+		}
+	}
 	for _, bad := range []string{"../../etc/passwd", "x", a + "/../" + a} {
 		if code, _, _ := bcall(t, w.handleBackupVersion, "GET", "/?device=sw_1&id="+bad, ""); code == 200 {
 			t.Fatalf("id %q was accepted", bad)

@@ -1,5 +1,21 @@
 # Changelog
 
+## [v60] - 2026-12-08 — XML configurations are laid out for reading and comparing
+
+### Fixed
+- A PAN-OS configuration is one long line of XML, and was shown and compared that way: hard to read, and any change was the
+  whole file. XML configurations are now indented when viewed or compared, on the Backups page and over MCP (so in indir's
+  Configs tab too), including versions already stored. Only line breaks and indentation are added. The stored text, the
+  download and the version hashes are unchanged.
+
+### Verified
+- Tests: same XML content before and after, non-XML and broken XML untouched, secrets still hidden in the indented text, the
+  download unchanged. A 3 MB sample: 46 ms to indent, 0.2 s to compare.
+- gofmt, build, vet, race and CGO-off tests; cross-builds for amd64, arm64, arm, 386, riscv64.
+
+### Not verified
+- Not run with a real PAN-OS configuration, nor looked at in a browser.
+
 ## [v59] - 2026-12-07 — The menu says Backup
 
 ### Changed
