@@ -113,6 +113,8 @@ func (c *Collector) Collect(ctx context.Context, d Device, cr Cred) ([]byte, err
 	return out, checkConfig(p, out)
 }
 
+var endLine = regexp.MustCompile(`(?m)^end[ \t\r]*$`)
+
 // checkConfig refuses an answer that is an error message and not a configuration: storing it would bury the last good version.
 func checkConfig(platform string, b []byte) error {
 	s := strings.TrimSpace(string(b))
@@ -127,6 +129,10 @@ func checkConfig(platform string, b []byte) error {
 		return fmt.Errorf("the device refused: %.120q", first)
 	}
 	switch platform {
+	case "ios", "iosxe", "eos": // a whole configuration has the line "end": without it the answer was cut off
+		if !endLine.MatchString(s) {
+			return fmt.Errorf("the answer is cut off (%d bytes, no \"end\" line)", len(s))
+		}
 	case "panos": // the API answers errors as <response status="error">, and a login page as HTML
 		if !strings.Contains(s, "<config") || strings.Contains(first, `status="error"`) {
 			return fmt.Errorf("the answer is not a configuration: %.120q", s)
@@ -162,7 +168,13 @@ func (c *Collector) cli(ctx context.Context, d Device, cr Cred, command string) 
 	if strings.Contains(cr.Token, "PRIVATE KEY") {
 		t.Key = cr.Token
 	}
+	platform := strings.ToLower(d.Platform)
+	// Cisco IOS ends the session when it is told there is no more input, even while it is still "Building configuration..."
+	t.HoldInput = platform == "ios" || platform == "iosxe"
 	so, se, err := c.SSH(ctx, t, command)
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("ssh: out of time before the whole configuration had arrived (%d bytes had)", len(so))
+	}
 	if err != nil && strings.TrimSpace(so) == "" {
 		return nil, sshErr(se, err)
 	}
@@ -231,6 +243,7 @@ type SSHTarget struct {
 	Key        string // PEM
 	Insecure   bool
 	KnownHosts string
+	HoldInput  bool // keep the input open until the device ends the session
 }
 
 // SSHRun runs one command through the OpenSSH client, as netdir does, because the program is standard library only.  A password goes to
@@ -283,6 +296,11 @@ func SSHRun(ctx context.Context, t SSHTarget, command string) (string, string, e
 	cmd.Env = env
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	if t.HoldInput {
+		if _, err := cmd.StdinPipe(); err != nil { // never written to; Wait closes it once ssh has gone
+			return "", "", err
+		}
+	}
 	err = cmd.Run()
 	so, se := out.String(), errb.String()
 	if t.Pass != "" {

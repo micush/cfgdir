@@ -1,5 +1,19 @@
 # Changelog
 
+## [v61] - 2026-12-08 — Cisco IOS backups were cut off after "Building configuration..."
+
+### Fixed
+- IOS and IOS XE: the SSH input is now held open until the device ends the session. It was closed at once, and the switch
+  could end the session before it had sent the configuration.
+- What had arrived by then was stored as a good version. An IOS, IOS XE or EOS answer without an "end" line is now refused
+  as cut off, and so is any SSH answer that ran out of time.
+
+### Verified
+- Tests with a stand-in ssh that behaves like the switch.
+
+### Not verified
+- Not run against the switch itself. The cause is inferred from the cut-off point and from how IOS treats the end of input.
+
 ## [v60] - 2026-12-08 — XML configurations are laid out for reading and comparing
 
 ### Fixed
