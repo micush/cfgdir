@@ -226,10 +226,11 @@ func (w *WebServer) handleBackupSettingsGet(rw http.ResponseWriter, r *http.Requ
 		Username string `json:"username,omitempty"`
 		Password bool   `json:"password"`
 		Token    bool   `json:"token"`
+		Enable   bool   `json:"enable_password"`
 	}
 	list := []credInfo{}
 	for n, c := range creds { // names and what is set, never a secret
-		list = append(list, credInfo{n, c.Username, c.Password != "", c.Token != ""})
+		list = append(list, credInfo{n, c.Username, c.Password != "", c.Token != "", c.Enable != ""})
 	}
 	sortCreds(list, func(i int) string { return list[i].Name })
 	okData(rw, map[string]any{"settings": set, "credentials": list, "platforms": backup.Platforms()})
@@ -309,6 +310,7 @@ func (w *WebServer) handleBackupCred(rw http.ResponseWriter, r *http.Request, s 
 		Username *string `json:"username"`
 		Password *string `json:"password"`
 		Token    *string `json:"token"`
+		Enable   *string `json:"enable_password"`
 		Delete   bool    `json:"delete"`
 	}
 	if !core.ReadJSON(rw, r, 1<<16, &in) {
@@ -335,6 +337,13 @@ func (w *WebServer) handleBackupCred(rw http.ResponseWriter, r *http.Request, s 
 		}
 		if in.Token != nil {
 			c.Token = *in.Token
+		}
+		if in.Enable != nil {
+			if strings.ContainsAny(*in.Enable, "\r\n") {
+				core.JsonError(rw, http.StatusBadRequest, "the enable password is one line")
+				return
+			}
+			c.Enable = *in.Enable
 		}
 		creds[in.Name] = c
 	}

@@ -70,7 +70,8 @@ func readOnlyJob(r *http.Request) bool {
 
 // secretKeys are the configuration keys whose values a read-only account is not shown.
 var SecretKeys = map[string]bool{"key": true, "password": true, "register_key": true, "secret": true, "sso_google_client_secret": true, "sso_entra_client_secret": true, "sso_oidc_client_secret": true, "ldap_bind_password": true,
-	"token": true} // token: a device credential's API token (devices.go)
+	"enable_password": true,
+	"token":           true} // token: a device credential's API token (devices.go)
 
 // redactSecrets returns v (a configuration) as generic JSON with the values of secretKeys replaced.
 func redactSecrets(v any) any {

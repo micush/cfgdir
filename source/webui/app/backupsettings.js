@@ -190,41 +190,46 @@ const BackupSettings = (() => {
       const nm = h("input", { type: "text", placeholder: "login name", "aria-label": "Login name", disabled: ro(), autocomplete: "off" });
       const user = h("input", { type: "text", placeholder: "user name", "aria-label": "User name", disabled: ro(), autocomplete: "off" });
       const pw = h("input", { type: "password", placeholder: "password", "aria-label": "Password", disabled: ro(), autocomplete: "new-password" });
+      const en = h("input", { type: "password", placeholder: "enable password", "aria-label": "Enable password", disabled: ro(), autocomplete: "new-password" });
       const tok = h("textarea", { rows: 4, class: "pem", spellcheck: "false", placeholder: "SSH private key or API token", "aria-label": "Key or token", disabled: ro() });
       const list = h("tbody");
       const reload = async () => { await load(); creds = d.credentials || []; drawList(); };
       const post = async (body, okText) => {
         try { await api("POST", "/api/backups/cred", body); saved(out, okText); await reload(); } catch (e) { say(out, e.message, true); }
       };
-      const edit = (c) => { nm.value = c.name; user.value = c.username || ""; pw.value = ""; tok.value = ""; };
+      const edit = (c) => { nm.value = c.name; user.value = c.username || ""; pw.value = ""; en.value = ""; tok.value = ""; };
       const drawList = () => {
         const del = (c) => { if (!confirm("Delete the login " + c.name + "?\n\nDevices that name it can no longer be backed up until it is made again.")) return; if (nm.value === c.name) edit({ name: "" }); post({ name: c.name, delete: true }, "Deleted."); };
-        clear(list).append(...creds.map((c) => h("tr", { tabindex: "0", oncontextmenu: ro() ? null : rowMenu([["Delete", () => del(c)]]) },
+        clear(list).append(...creds.map((c) => h("tr", { tabindex: "0", oncontextmenu: ro() ? null : rowMenu([...(c.enable_password ? [["Remove enable password", () => post({ name: c.name, enable_password: "" }, "Removed.")]] : []), ["Delete", () => del(c)]]) },
           h("td", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); edit(c); } }, c.name)),
-          h("td", {}, c.username || "–"), h("td", {}, c.password ? "set" : "–"), h("td", {}, c.token ? "set" : "–"))));
+          h("td", {}, c.username || "–"), h("td", {}, c.password ? "set" : "–"), h("td", {}, c.enable_password ? "set" : "–"), h("td", {}, c.token ? "set" : "–"))));
       };
       drawList();
       // written when a field is left: a new login once it has a name and something to log in with, an existing one on any change
-      let busy = false;
-      const save = async () => {
+      // one write after the other, each with what the boxes held when the field was left: a value typed while the last one is being
+      // written is neither skipped nor cleared
+      let queue = Promise.resolve();
+      const save = () => {
         const name = nm.value.trim();
-        if (busy || !name) return;
+        if (!name) return;
         const known = creds.some((c) => c.name === name);
-        if (!known && !user.value && !pw.value && !tok.value.trim()) return;
+        if (!known && !user.value && !pw.value && !en.value && !tok.value.trim()) return;
         const body = { name, username: user.value };
         if (pw.value) body.password = pw.value;
+        if (en.value) body.enable_password = en.value;
         if (tok.value.trim()) body.token = tok.value;
-        busy = true;
-        await post(body, "Saved.");
-        pw.value = ""; tok.value = "";
-        busy = false;
+        queue = queue.then(async () => {
+          await post(body, "Saved.");
+          for (const [el, sent] of [[pw, body.password], [en, body.enable_password], [tok, body.token]]) if (sent !== undefined && el.value === sent) el.value = "";
+        });
       };
-      for (const el of [nm, user, pw, tok]) el.addEventListener("change", save);
-      for (const el of [nm, user, pw]) el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+      for (const el of [nm, user, pw, en, tok]) el.addEventListener("change", save);
+      for (const el of [nm, user, pw, en]) el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
       return card("Logins",
-        creds.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" }, h("thead", {}, h("tr", {}, ["Name", "User", "Password", "Key or token"].map((x) => h("th", {}, x)))), list)) : null,
+        creds.length ? h("div", { class: "scroll" }, h("table", { class: "fstat" }, h("thead", {}, h("tr", {}, ["Name", "User", "Password", "Enable", "Key or token"].map((x) => h("th", {}, x)))), list)) : null,
         h("div", { class: "loginform" },
           h("div", { class: "grid c3" }, field("Name", nm, "What a device names."), field("User", user), field("Password", pw, "Empty keeps the stored one.")),
+          h("div", { class: "grid c3" }, field("Enable password", en, "IOS and EOS. Empty keeps it.")),
           field("Key or token", tok, "Empty keeps the stored one."),
           out),
         creds.length && !ro() ? h("p", { class: "hint" }, "Right-click a login to delete it.") : null);

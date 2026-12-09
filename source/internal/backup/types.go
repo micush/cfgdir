@@ -60,6 +60,8 @@ type Cred struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	Token    string `json:"token,omitempty"`
+	// Enable is the enable password of a switch whose login does not start privileged (enable.go: ios, iosxe and eos).
+	Enable string `json:"enable_password,omitempty"`
 }
 
 // archiveEvery is how often a database archive is taken; 0 for never.

@@ -131,6 +131,9 @@ func checkConfig(platform string, b []byte) error {
 	switch platform {
 	case "ios", "iosxe", "eos": // a whole configuration has the line "end": without it the answer was cut off
 		if !endLine.MatchString(s) {
+			if len(s) < 300 && strings.Contains(s, "% Invalid input") { // under a "^" marker, so not on the first line
+				return errors.New("the device refused the command: a login that starts at \">\" needs an enable password")
+			}
 			return fmt.Errorf("the answer is cut off (%d bytes, no \"end\" line)", len(s))
 		}
 	case "panos": // the API answers errors as <response status="error">, and a login page as HTML
@@ -171,6 +174,9 @@ func (c *Collector) cli(ctx context.Context, d Device, cr Cred, command string) 
 	platform := strings.ToLower(d.Platform)
 	// Cisco IOS ends the session when it is told there is no more input, even while it is still "Building configuration..."
 	t.HoldInput = platform == "ios" || platform == "iosxe"
+	if enablePlatforms[platform] {
+		t.Enable = cr.Enable
+	}
 	so, se, err := c.SSH(ctx, t, command)
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("ssh: out of time before the whole configuration had arrived (%d bytes had)", len(so))
@@ -243,8 +249,11 @@ type SSHTarget struct {
 	Key        string // PEM
 	Insecure   bool
 	KnownHosts string
-	HoldInput  bool // keep the input open until the device ends the session
+	HoldInput  bool   // keep the input open until the device ends the session
+	Enable     string // not empty: an interactive session that enables first (enable.go)
 }
+
+var errNoSSH = errors.New("ssh is not installed on this node: install the OpenSSH client (openssh-clients, or openssh-client on Debian)")
 
 // SSHRun runs one command through the OpenSSH client, as netdir does, because the program is standard library only.  A password goes to
 // ssh through SSH_ASKPASS and never on a command line; a key is written to a private temporary file.  The host key is learned the first
@@ -287,11 +296,30 @@ func SSHRun(ctx context.Context, t SSHTarget, command string) (string, string, e
 	default:
 		args = append(args, "-o", "BatchMode=yes")
 	}
-	args = append(args, "-p", strconv.Itoa(t.Port), "-l", t.User, "--", t.Host, command)
 	bin := os.Getenv("CFGDIR_SSH")
 	if bin == "" {
 		bin = "ssh"
 	}
+	args = append(args, "-p", strconv.Itoa(t.Port), "-l", t.User)
+	if t.Enable != "" {
+		args[0] = "-tt" // in place of -T: the switch's own prompt, on a terminal
+		so, se, err := sshEnable(ctx, bin, append(args, "--", t.Host), env, t.Enable, command)
+		hide := func(s string) string {
+			if t.Pass != "" {
+				s = strings.ReplaceAll(s, t.Pass, "***")
+			}
+			return s
+		}
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			return "", "", errNoSSH
+		}
+		if err != nil { // a switch's refusal may repeat what it was sent
+			err = errors.New(strings.ReplaceAll(hide(err.Error()), t.Enable, "***"))
+			se = strings.ReplaceAll(hide(se), t.Enable, "***")
+		}
+		return hide(so), se, err
+	}
+	args = append(args, "--", t.Host, command)
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = env
 	var out, errb bytes.Buffer
@@ -307,7 +335,7 @@ func SSHRun(ctx context.Context, t SSHTarget, command string) (string, string, e
 		so, se = strings.ReplaceAll(so, t.Pass, "***"), strings.ReplaceAll(se, t.Pass, "***")
 	}
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
-		return "", "", errors.New("ssh is not installed on this node: install the OpenSSH client (openssh-clients, or openssh-client on Debian)")
+		return "", "", errNoSSH
 	}
 	return so, se, err
 }

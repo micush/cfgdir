@@ -43,6 +43,9 @@ func (s *Service) Accept(devs []Device, creds map[string]Cred) (accepted int, sk
 		}
 		for n, c := range creds {
 			if n != "" && !strings.HasPrefix(n, "@") {
+				if c.Enable == "" { // indir may not know it: what was entered here stays
+					c.Enable = have[n].Enable
+				}
 				have[n] = c
 			}
 		}

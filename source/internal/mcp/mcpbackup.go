@@ -182,7 +182,7 @@ func backupMCPTools() []mcpTool {
 			desc:   "What indir sends: the devices that have the tag backup there and the logins they use. It replaces the list indir sent before; the logins are kept sealed. Needs a read-write key.",
 			noNode: true, write: true,
 			props: []mcpProp{{name: "devices", typ: "array", desc: "Objects with name, platform, address, port, credential and insecure.", required: true},
-				{name: "credentials", typ: "array", desc: "Objects with name, username, password and token, for the logins the devices name."}},
+				{name: "credentials", typ: "array", desc: "Objects with name, username, password, token and enable_password (ios, iosxe, eos; left out, the stored one is kept), for the logins the devices name."}},
 			run: func(c *mcpCtx) (any, error) {
 				svc, _, err := backupStoreOf()
 				if err != nil {

@@ -1,5 +1,32 @@
 # Changelog
 
+## [v62] - 2026-12-08 — Enable password for IOS, IOS XE and EOS logins
+
+### Added
+- A login can hold an enable password (Configure ▸ Settings ▸ Backups ▸ Logins; `enable_password` in `backup_sync`). For an `ios`,
+  `iosxe` or `eos` device whose login has one, the backup opens an interactive session, sends `enable` and the password only when the
+  switch asks for it, then `terminal length 0` and `show running-config`. A login that already starts at `#` is not sent the password.
+  Logins without one, and other platforms, work as before. Right-click a login to remove it.
+- The password is sealed with the other logins, never shown again, and hidden in the daemon log and the MCP content log. A
+  `backup_sync` that sends the login without it keeps the one stored.
+
+### Fixed
+- A switch that refuses `show running-config` at the `>` prompt now says that the login needs an enable password, not that the
+  answer was cut off.
+- Logins form: a value typed while the previous field was being saved was cleared without being saved.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux
+  amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub), `node --check` of the GUI scripts.
+- A real daemon, the OpenSSH client and a local sshd whose login shell imitates IOS: no, wrong and right enable password, a sync
+  without it, and no password in the logs, state or stored files.
+- The Logins form in headless Chromium, light and dark, signed in through PAM.
+
+### Not verified
+- A real Cisco or Arista switch: the prompts and refusals are those of the stand-ins.
+- A cluster. A node still on v61 does not use the enable password, and drops it if it saves a login: update every node first.
+- Whether InsightDirector can send an enable password.
+
 ## [v61] - 2026-12-08 — Cisco IOS backups were cut off after "Building configuration..."
 
 ### Fixed
