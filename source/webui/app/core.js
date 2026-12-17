@@ -448,6 +448,8 @@ function showShell() {
   refreshAlertMark();
   state.alertTimer = setInterval(() => { if (!document.hidden) refreshAlertMark(); }, 5000);
   let wanted = location.hash.slice(1);
+  // a link to one device's versions, as InsightDirector's Configs tab makes it: #backups/<name>
+  if (wanted.startsWith("backups/")) { try { state.backupDevice = decodeURIComponent(wanted.slice(8)); } catch (_) { /* a mangled link: the list */ } wanted = "backups"; }
   if (wanted === "canvas") wanted = "topology"; // the page's old name: keep old bookmarks working
   if (wanted === "neighbors") wanted = "nodes"; // likewise
   if (wanted === "power" || wanted === "gateway") wanted = "node"; // Power and the short-lived Gateway page became Operate ▸ Node

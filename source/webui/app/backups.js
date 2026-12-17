@@ -35,6 +35,10 @@ VIEWS.backups = (() => {
     }
     locked = false;
     if (my !== seq || dev) return;
+    // the device a link asked for is opened once; a name that is not backed up leaves the list
+    const linked = state.backupDevice && (d.devices || []).find((x) => x.name === state.backupDevice);
+    state.backupDevice = "";
+    if (linked) return openDevice(linked);
     drawList(d);
   }
   function drawList(d) {

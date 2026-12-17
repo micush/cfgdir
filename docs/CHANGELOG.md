@@ -1,5 +1,21 @@
 # Changelog
 
+## [v63] - 2026-12-16 — A link can open one device's backups
+
+### Added
+- **The address `#backups/<device>` opens that device's versions** on Monitor ▸ Backups, after the sign-in when one is needed.
+  InsightDirector's Configs tab links to it. A name that is not backed up leaves the list of devices; an address
+  containing `#backups` alone behaves as before. A sign-in through single sign-on may drop the part after `#`.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, five cross-compiles, `node --check`.
+- A live daemon with real PAM (member signs in; wrong password, a user outside the group and root are refused) and
+  Chromium, light and dark, with the backup API's answers faked: the link opens the device after signing in and when
+  already signed in; an unknown name and `#backups` show the list; `← Devices` returns to it.
+
+### Not verified
+- Against real stored backups, or through single sign-on.
+
 ## [v62] - 2026-12-08 — Enable password for IOS, IOS XE and EOS logins
 
 ### Added
