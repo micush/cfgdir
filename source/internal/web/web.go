@@ -110,6 +110,9 @@ type WebServer struct {
 	Sessions map[string]*core.Session `json:"-"` // by sessKey(cookie)
 	StateDir string                   `json:"-"`
 	noSave   atomic.Bool
+	share    atomic.Pointer[shareBox] // how the sign-ins reach the other nodes (sessshare.go); nil: this node alone
+	missMu   sync.Mutex
+	missed   map[string]time.Time     // cookies no node knew, not asked about again for a while
 	Fails    map[string]*core.FailRec `json:"-"`
 	lockSeen map[string]time.Time     // when a refusal for a locked-out address was last logged (one line a minute, not one per try)
 	LoginQ   chan struct{}            `json:"-"` // bounds the logins waiting for PAM
@@ -574,7 +577,10 @@ func (w *WebServer) Lookup(r *http.Request) *core.Session {
 	s := w.Sessions[key]
 	w.Mu.Unlock()
 	if s == nil {
-		return nil
+		// signed in on another node (the address moved to this one, or a node took over): ask the others for it
+		if s = w.adoptShared(key); s == nil {
+			return nil
+		}
 	}
 	w.Mu.Lock()
 	if w.Sessions[key] != s {
@@ -589,9 +595,18 @@ func (w *WebServer) Lookup(r *http.Request) *core.Session {
 		return nil
 	}
 	s.Last = now
+	var touch *SessionRec
+	if now.Sub(s.Pushed) >= shareTouch { // the other nodes learn it is still in use, so its idle time runs the same everywhere
+		s.Pushed = now
+		r := recOf(key, s)
+		touch = &r
+	}
 	recheck := now.Sub(s.Checked) > groupRecheck
 	uname := s.User
 	w.Mu.Unlock()
+	if touch != nil {
+		w.pushRec(SessionMsg{Op: "put", Key: key, Rec: touch})
+	}
 
 	if recheck {
 		var ok, ro bool
@@ -852,13 +867,14 @@ func (w *WebServer) handleLogin(rw http.ResponseWriter, r *http.Request) {
 	w.clearFailures(keys...)
 
 	now := time.Now()
-	s := &core.Session{User: req.Username, Csrf: RandToken(), Created: now, Last: now, Checked: now, ReadOnly: readOnly, Ip: ip, Ldap: viaLDAP}
+	s := &core.Session{User: req.Username, Csrf: RandToken(), Created: now, Last: now, Checked: now, ReadOnly: readOnly, Ip: ip, Ldap: viaLDAP, Pushed: now}
 	tok := RandToken()
 	s.Key = SessKey(tok)
 	w.Mu.Lock()
 	w.Sessions[s.Key] = s
 	w.Mu.Unlock()
 	w.SaveSessions()
+	w.pushSession(s.Key, s, false)
 	http.SetCookie(rw, &http.Cookie{
 		Name: SessionCookie, Value: tok, Path: "/", HttpOnly: true, Secure: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(SessionMaxAge.Seconds()),
@@ -920,6 +936,7 @@ func (w *WebServer) dropSession(key string) {
 	delete(w.Sessions, key)
 	w.Mu.Unlock()
 	w.SaveSessions()
+	w.pushSession(key, nil, true) // signed out on every node
 }
 
 func (w *WebServer) sessionInfo(s *core.Session) map[string]any {

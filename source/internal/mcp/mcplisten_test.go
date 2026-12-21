@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The gateway addresses answer /mcp and nothing else: there is no web site on them.
-func TestListenerServesOnlyMCP(t *testing.T) {
+// Without a web server (or with the GUI on the gateways' addresses off) a gateway address answers /mcp and nothing else.
+func TestListenerServesOnlyMCPWithoutTheGUI(t *testing.T) {
 	m := &McpListeners{}
 	srv := httptest.NewServer(m.handler())
 	defer srv.Close()

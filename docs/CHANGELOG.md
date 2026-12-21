@@ -1,5 +1,27 @@
 # Changelog
 
+## [v65] - 2026-12-21 — The console on the gateways' addresses, and a sign-in that holds on every node
+
+### Added
+- **The GUI is served on the gateways' addresses** (the VIPs, the further addresses and the anycast addresses), on the MCP port
+  (443 by default) beside `/mcp`. The console is at `https://VIP/` and follows the address to whichever node answers it. It is on by
+  default; **Configure ▸ Web GUI ▸ Also on the gateways' addresses** (`web.gateway_gui`, shared) turns it off, and those
+  addresses then serve `/mcp` only, as before. The GUI's own port still refuses a connection that came in on a gateway address.
+- **A sign-in holds on every node.** Signing in, signing out and using a session (at most once a minute) are told to the other
+  nodes over the cluster's signed channel, and a node that is handed a cookie it does not know asks the others once before it
+  shows the login page. Only the hash of the cookie travels. A node that takes a session over looks at the account again (group,
+  directory) with its first request. Before, a move of the address to another node meant signing in again.
+
+### Changed
+- A checkbox setting that has a default of on and was never saved shows ticked (it showed unticked, and saving would have turned
+  it off).
+
+### Not verified
+- Real failover of a VIP between hosts, anycast over BGP or OSPF, IPv6, single sign-on and LDAP across nodes, and an upgrade from
+  v64 with the nodes on different versions (a node on v64 does not answer the session questions: a sign-in then holds on the nodes
+  that have v65). A custom certificate should list the VIP's name, or the browser warns on it.
+- Going back to v64 needs `gateway_gui` taken out of the configuration first.
+
 ## [v64] - 2026-12-17 — BFD by address family, for BGP and OSPF
 
 ### Changed

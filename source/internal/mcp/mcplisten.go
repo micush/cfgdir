@@ -83,12 +83,34 @@ func (m *McpListeners) closeAllLocked() {
 	}
 }
 
+// handler serves a gateway address: /mcp always, and the GUI too unless web.gateway_gui is false, so the console is at
+// https://VIP/ (and the anycast addresses) on whichever node answers them; the sign-in holds on every node.
+func (m *McpListeners) GatewayHandler() http.Handler { return m.handler() }
+
+// guiPolicy is the web policy, nil when there is no web server (a listener made for a test).
+func (m *McpListeners) guiPolicy() *core.WebConfig {
+	if m.w == nil {
+		return nil
+	}
+	return m.w.Policy.Load()
+}
+
 func (m *McpListeners) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", m.handleMCP)
-	// Nothing else is served here: the end users' files site (web.FilesSiteHandler) is not offered any more, and the management GUI is the
-	// only interface.  Every other path is a 404.
-	return mux
+	var gui http.Handler
+	if m.w != nil {
+		gui = m.w.Handler()
+	}
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/mcp" {
+			if p := m.guiPolicy(); p != nil && p.GatewayGUIOn() {
+				gui.ServeHTTP(rw, r)
+				return
+			}
+		}
+		mux.ServeHTTP(rw, r)
+	})
 }
 
 func freebindControl(network, address string, c syscall.RawConn) error {

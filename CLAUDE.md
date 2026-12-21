@@ -4,7 +4,7 @@ ConfigDirector (`cfgdir`) is a Go daemon: a clustered file distribution system (
 vectors, block hashes, swarm fetch, conflict copies, trash; `fd_*.go` adapts it to the cluster, with its own TLS
 listener on port 11113) with a web file manager and a built-in MCP server. Underneath is the Distributed Gateway Load
 Balancing Protocol (a VIP shared by an AGC and AFNs through per-node virtual MACs, plus anycast addresses over BGP/OSPF). The MCP endpoint
-(`/mcp` and, when `web.files_group`/`files_read_group` is set, the files-only end-user site (`webfiles.go`, its sessions shared among nodes by `websessshare.go`), on one HTTPS listener per gateway address, port 443; the management GUI is not served there) is read-only apart from files: `files_status`,
+(`/mcp` and, when `web.files_group`/`files_read_group` is set, the files-only end-user site (`webfiles.go`, its sessions shared among nodes by `websessshare.go`), on one HTTPS listener per gateway address, port 443; the management GUI is served there too unless `web.gateway_gui` is false) is read-only apart from files: `files_status`,
 `files_list`, `files_read`, `files_write` (read-write keys only), `list_nodes`, `get_topology`. Folders are `settings.files.folders`. Ports: GUI 11111, cluster 11112, files 11113;
 gateway ids start at 58. It was forked from logdir (v32); the log collector is gone. This file is a
 standing instruction from the project owner so it doesn't need repeating each
@@ -172,7 +172,7 @@ loads `core.js`, `files.js` and `boot.js` only, and the files site serves only t
      SIGTERM and restart a node. Failures must stay ≈ 0 s for both a controller and
      a forwarder restart. (`ip netns` and bridges work; there is no `ping`.)
    - **Touched the MCP listeners (`mcplisten.go`, `noGatewayListener`, `settings.mcp_port`)?** One listener per gateway
-     address, bound with IP_FREEBIND, serving `/mcp` only; the GUI refuses connections that arrive on a gateway address;
+     address, bound with IP_FREEBIND, serving `/mcp`, and the GUI unless `web.gateway_gui` is false; the GUI's own port refuses connections that arrive on a gateway address;
      `mcpServing` (not the GUI) decides whether anycast addresses are carried. The sandbox can bind a non-local v4 address
      (`192.0.2.x`) but has no IPv6, so the v6 bind is not verified here; say so in the changelog.
    - **Touched anycast addresses (`anycast.go`, `GroupConfig.ExtraVIPs`)?** They are

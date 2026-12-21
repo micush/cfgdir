@@ -85,6 +85,7 @@ func (m *Mgmt) WebHandler() http.Handler        { return m.webH }
 func (m *Mgmt) AttachWeb(w *web.WebServer, endSessions func(user string)) {
 	m.web.Store(w)
 	m.endSessions.Store(&endSessions)
+	w.SetSessionShare(m) // a sign-in holds on every node (websessions.go)
 }
 
 func (m *Mgmt) NodePaused() bool { return m.pausedFn != nil && m.pausedFn() }
@@ -123,7 +124,7 @@ func NewMgmt(confPath, stateDir string, dc *core.DaemonConfig) (*Mgmt, error) {
 	if m.cl, err = cluster.NewCluster(m, dc.Cluster); err != nil {
 		return nil, err
 	}
-	m.cl.SetRoutes(map[string]core.PeerHandler{"POST /cluster/proxy": m.peerProxy})
+	m.cl.SetRoutes(map[string]core.PeerHandler{"POST /cluster/proxy": m.peerProxy, "POST " + webSessionPath: m.peerWebSession})
 	return m, nil
 }
 

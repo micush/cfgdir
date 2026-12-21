@@ -94,7 +94,7 @@ Monitor ▸ Files lists every synced folder on every node, how each node stands 
 | 11111 | web GUI |
 | 11112 | cluster (join, config, updates) |
 | 11113 | file transfer between nodes (`cluster.file_listen`) |
-| 443 | MCP, on the gateway addresses |
+| 443 | MCP and the GUI, on the gateway addresses |
 
 Gateway ids start at 58.
 
@@ -102,7 +102,7 @@ Gateway ids start at 58.
 
 A **gateway** is one shared address, its VIP (IPv4, IPv6 or both), served by several nodes. The nodes of a gateway find each other over multicast, or over a unicast list where multicast is blocked, and elect one **controller (AGC)**. The rest are **forwarders (AFN)**. The controller answers ARP and IPv6 neighbor solicitations for the VIP with the MAC address of a node chosen by the gateway's load-balancing method, which is how clients get spread over all the nodes. That MAC is either a virtual one per node, which another node takes over if the node fails, or the node's own. The own-MAC mode, called real-MAC mode, is the default for a new gateway.
 
-Every node that is active or forwarding answers on the VIP, and on the gateway's other addresses, with a listener of its own that serves only the MCP endpoint, `/mcp`, on port 443 by default (`settings.mcp_port`). The GUI doesn't answer on those addresses. It listens on port 11111 of the node's own addresses. If a node's MCP listener stops serving, the node withdraws its anycast addresses so traffic goes to a node that can answer.
+Every node that is active or forwarding answers on the VIP, and on the gateway's other addresses, with a listener of its own on port 443 by default (`settings.mcp_port`). It serves the MCP endpoint, `/mcp`, and the GUI as well, so the console is at `https://VIP/` on whichever node answers, and a sign-in holds on every node of the cluster. To keep those addresses to `/mcp` only, set `web.gateway_gui` to `false` (Configure ▸ Web GUI). The GUI also stays on port 11111 of the node's own addresses. If a node's MCP listener stops serving, the node withdraws its anycast addresses so traffic goes to a node that can answer.
 
 An answer to an assistant is at most 1 MB by default and gets cut, with a note, beyond that. `settings.mcp_max_result_mb` (Configure ▸ MCP ▸ Largest answer) raises it to 8 at most. The assistant reads the answer into its context, and 1 MB of text is roughly 250,000 tokens, so ask for less before you raise it.
 
