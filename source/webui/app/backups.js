@@ -3,7 +3,7 @@
 // Devices whose configurations are backed up; for each one its versions, any two or more of which can be compared.
 
 VIEWS.backups = (() => {
-  let main, body, seq = 0, dev = null, devInfo = null, versions = [], picked = new Set(), cmp = null, opts = { noise: true, ctx: 3, split: false }, filterText = "";
+  let main, body, seq = 0, dev = null, devInfo = null, versions = [], picked = new Set(), bare = false, cmp = null, opts = { noise: true, ctx: 3, split: false }, filterText = "";
   const readOnly = () => !!(state.session && state.session.read_only);
   const when = (u) => (u ? new Date(u * 1000).toLocaleString() : "never");
   const ago = (u) => { if (!u) return "never"; const s = Math.max(0, Math.floor(Date.now() / 1000 - u)); return s < 90 ? s + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
@@ -38,7 +38,7 @@ VIEWS.backups = (() => {
     // the device a link asked for is opened once; a name that is not backed up leaves the list
     const linked = state.backupDevice && (d.devices || []).find((x) => x.name === state.backupDevice);
     state.backupDevice = "";
-    if (linked) return openDevice(linked);
+    if (linked) { bare = true; return openDevice(linked); }   // from a link (InsightDirector's Configs tab): nothing is picked or compared
     drawList(d);
   }
   function drawList(d) {
@@ -93,13 +93,13 @@ VIEWS.backups = (() => {
     shown = sig(d); archiving = !!d.archiving;
     versions = d.versions.slice().reverse();   // newest first
     archives = (d.archives || []).slice().reverse();
-    if (!picked.size || ![...picked].every((id) => versions.some((v) => v.id === id))) picked = new Set(versions.slice(0, 2).map((v) => v.id));
+    if (!bare && (!picked.size || ![...picked].every((id) => versions.some((v) => v.id === id)))) picked = new Set(versions.slice(0, 2).map((v) => v.id));
     drawDevice(d.status);
     if (picked.size >= 2) compare();
   }
   let archives = [], archiving = false;
   const download = (path, name) => { const a = h("a", { href: route(path), download: name }); document.body.append(a); a.click(); a.remove(); };
-  function back() { dev = null; devInfo = null; cmp = null; picked = new Set(); loadList(); }
+  function back() { bare = false; dev = null; devInfo = null; cmp = null; picked = new Set(); loadList(); }
   function drawDevice(status) {
     const rows = versions.map((v, i) => h("tr", { tabindex: "0", oncontextmenu: rowMenu([["View", () => view(v)],
       ["Download", () => download("/api/backups/version?device=" + encodeURIComponent(dev) + "&id=" + v.id, dev + "-" + v.id + ".txt")]]) },

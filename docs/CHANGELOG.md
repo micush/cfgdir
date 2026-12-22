@@ -1,5 +1,11 @@
 # Changelog
 
+## [v66] - 2026-12-21 — A link from InsightDirector opens the device with nothing picked
+
+### Fixed
+- Right-click ▸ ConfigDirector in InsightDirector's Configs tab opens the device's versions with no version ticked and nothing
+  compared. It used to tick the newest two and compare them at once. Opening a device from the list is as before.
+
 ## [v65] - 2026-12-21 — The console on the gateways' addresses, and a sign-in that holds on every node
 
 ### Added
