@@ -331,7 +331,7 @@ function showLogin(message) {
   root.append(h("div", { class: "login-wrap" }, h("div", { class: "login" },
     h("div", { class: "card" }, h("div", { class: "body" },
       h("h1", {}, "ConfigDirector"),
-      err, form, ssoBox)))));
+      form, ssoBox)), err)));
   user.focus();
   // back from a failed single sign-on: say why
   try {
