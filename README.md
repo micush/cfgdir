@@ -8,6 +8,72 @@ It runs on one or more Linux machines (nodes). Each device is pulled by one node
 
 The pictures in this README come from the GUI running against made-up data, so the names and numbers in them are examples.
 
+## Features
+
+### Backups
+
+- **Collectors** for Cisco IOS, IOS-XE and NX-OS, Arista EOS, ArubaOS-CX, Juniper Junos, Fortinet FortiOS (every VDOM), Palo Alto PAN-OS, F5 BIG-IP, Infoblox NIOS and Technitium DNS Server. See [What you get](#what-you-get).
+- **Every version kept whole**: the configuration is stored unfiltered, and only when it changed.
+- **Restorable archives** of Infoblox and Technitium, besides a readable record that can be compared.
+- **Scheduled** daily unless you change it, or on demand from the right-click menu, an assistant or InsightDirector.
+- **Retention**: how many versions of each device to keep.
+- **Devices by hand or from InsightDirector**: tag a device `backup` there and it is backed up here.
+- **Logins** by user and password, SSH key or API key, with an enable password where needed. They are always sealed with AES-256-GCM.
+- **Encryption at rest** for the configurations too, if you switch it on.
+
+### Reading and comparing
+
+- **Backups page**: a tree of the devices and their versions, with everything in the right-click menu.
+- **Diff** of two to twelve versions, side by side or unified, with or without time stamps and counters.
+- **Download** one version, a folder or a selection as a zip.
+
+### On every node
+
+- **A full copy everywhere**: the versions spread to all nodes by a built-in folder sync. See [Replication](#replication).
+- **Each device pulled by one node**; when that node goes away, another takes over.
+- **Monitor ▸ Files** shows how each node stands with the others.
+
+### Alerts
+
+- **Device backup failed**, **device backup overdue** and **device list not updating**, so a backup that quietly stopped is noticed.
+- **State of the nodes**: gateways, certificates, node backups, CPU, memory and disk.
+- **Webhook**, acknowledge, silence, and repeats while an alert is open.
+
+### High availability
+
+- **One shared address** (IPv4, IPv6 or both) served by every node, so the console and the assistants keep the same address when a node fails or restarts. See [How it works](#how-it-works).
+- **Load spread over the nodes**, with virtual MAC addresses or the nodes' own. Nodes find each other by multicast or a unicast list.
+- **Anycast addresses** announced over BGP (with BFD) or OSPF, and withdrawn by a node that cannot answer. See [Anycast addresses, BGP and OSPF](#anycast-addresses-bgp-and-ospf).
+- **Pause a node** for maintenance; the others take over first.
+
+### Running the cluster
+
+- **Managed from any node**: shared settings and certificates are copied to all of them. See [Clustering](#clustering).
+- **Automatic failover** of the primary role with three or more members.
+- **Updates one node at a time**, uploaded or fetched from GitHub. The first node has to run well before the rest follow, and a failed update is rolled back.
+- **Configuration history**: every change is saved, and can be compared, restored and downloaded.
+- **Scheduler** for backups, pauses, restarts, updates and commands of your own.
+- **Backups of the nodes** over SFTP, to your servers or to each other.
+- **DNS registration** of the nodes and gateways by signed dynamic updates. See [DNS registration](#dns-registration).
+
+### Managing it
+
+- **Web GUI** on every node and on the shared addresses, where one sign-in holds on all nodes, in light, dark or automatic colours, with help for every page and field.
+- **Command line** for the same jobs.
+- **Sign-in** with system accounts, LDAP or Active Directory, Google, Microsoft or any OpenID Connect provider, with read-only accounts and a lockout after failed attempts.
+- **Certificates**: install your own, create a request, or start with the self-signed one.
+- **Node charts, packet capture and log**: on one node or the whole cluster. Captures open in Wireshark.
+- **Network tools** in the right-click menus: ping, traceroute, lookup, scan and whois.
+- **Monitoring by others**: Prometheus metrics, SNMP, syslog forwarding and LLDP.
+- **Troubleshooting bundle** in one download.
+
+### AI assistants (MCP)
+
+- **List, read and compare backups** over [MCP](https://modelcontextprotocol.io), and start one with read-write access. See [MCP tools](#mcp-tools).
+- **Access by address or key**, with an expiry date if you like.
+- **Privacy levels** hide addresses, AS numbers, serial numbers and words of your own from an assistant. See [Privacy levels](#privacy-levels).
+- **Usage**: who asked what, how often and how much. See [MCP usage](#mcp-usage).
+
 ## What you get
 
 **Devices.** Add them by hand under Configure ▸ Settings ▸ Backups, or let indir send them. Both work, alone or together. A device of indir that carries the tag `backup` (the tag is configurable, or back up everything that has a collector) is backed up automatically, and a device you tag later is picked up within ten minutes.
@@ -56,6 +122,7 @@ Monitor ▸ Files lists every synced folder on every node, how each node stands 
 
 ## Contents
 
+- [Features](#features)
 - [What you get](#what-you-get)
 - [Status](#status)
 - [Ports](#ports)
