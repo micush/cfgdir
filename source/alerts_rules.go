@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"cfgdir/internal/backup"
@@ -62,12 +64,17 @@ func (e *AlertEngine) sampleNode(now time.Time) []alertSample {
 		}
 	}
 	if backup.Svc != nil { // one sample per device, from the node that owns it, so the cluster does not raise it once per node
-		for _, d := range backup.Svc.DeviceHealth() {
+		health := backup.Svc.DeviceHealth()
+		for _, d := range health {
 			msg := "the last backup of " + d.Device + " failed: " + d.Err
 			if !d.Bad {
 				msg = "the last backup of " + d.Device + " worked"
 			}
 			out = append(out, alertSample{Rule: "device_backup_failed", Subject: d.Device, Bad: d.Bad, Message: msg})
+		}
+		out = append(out, overdueSample(now, health, st.Sup().Config().Settings.Schedule, core.LocalNodeID(), e.threshold("device_backup_overdue")))
+		if ask, msg := backup.Svc.InventoryHealth(); ask {
+			out = append(out, alertSample{Rule: "device_list_stale", Bad: msg != "", Message: "the list of devices does not come from InsightDirector: " + msg})
 		}
 	}
 	if h := core.Hoststats.LastNow(); h.At != 0 {
@@ -79,6 +86,59 @@ func (e *AlertEngine) sampleNode(now time.Time) []alertSample {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Rule < out[j].Rule })
 	return out
+}
+
+// overdueSample is one sample for all the devices this node backs up, so that a schedule that was switched off is one alert and not one for
+// each device.  A device is overdue when no backup of it has worked for hours, whatever the reason; where the schedule comes round less often
+// than that, when the run that was due next is six hours past.
+func overdueSample(now time.Time, health []backup.Health, tasks []core.SchedTask, node string, hours float64) alertSample {
+	limit := time.Duration(max(hours, 1) * float64(time.Hour))
+	var late []backup.Health
+	for _, d := range health {
+		if now.Sub(d.Good) <= limit {
+			continue
+		}
+		var due time.Time // the first run after the last good backup
+		for i := range tasks {
+			if t := &tasks[i]; t.Action == "backup_devices" && !t.Disabled && t.AppliesTo(node) {
+				if n := t.NextFor(node, d.Good); !n.IsZero() && (due.IsZero() || n.Before(due)) {
+					due = n
+				}
+			}
+		}
+		if due.IsZero() || now.Sub(due) > 6*time.Hour {
+			late = append(late, d)
+		}
+	}
+	s := alertSample{Rule: "device_backup_overdue", Bad: len(late) > 0}
+	if !s.Bad {
+		return s
+	}
+	sort.Slice(late, func(i, j int) bool {
+		if !late[i].Good.Equal(late[j].Good) {
+			return late[i].Good.Before(late[j].Good)
+		}
+		return late[i].Device < late[j].Device
+	})
+	s.Value = math.Floor(now.Sub(late[0].Good).Hours())
+	var names []string
+	for i, d := range late {
+		if i == 10 {
+			names = append(names, fmt.Sprintf("and %d more", len(late)-i))
+			break
+		}
+		if d.Never {
+			names = append(names, d.Device+" (never)")
+		} else {
+			names = append(names, d.Device+" ("+d.Good.UTC().Format("2006-01-02 15:04")+" UTC)")
+		}
+	}
+	n := "1 device is"
+	if len(late) > 1 {
+		n = fmt.Sprintf("%d devices are", len(late))
+	}
+	s.Message = n + " overdue for a backup. Last good one: " + strings.Join(names, ", ")
+	return s
 }
 
 // threshold is the rule's threshold in force.

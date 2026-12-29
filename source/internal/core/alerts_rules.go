@@ -8,6 +8,8 @@ var AlertDefs = []alertDef{
 	{ID: "certificate_expiring", Title: "Certificate about to expire", Subject: "certificate", Kind: "value", Sev: "warning", On: true, Unit: "days left", Below: true, Thresh: 14, ForMin: 0, Go: "cfg_web"},
 	{ID: "backup_failed", Title: "Node backup failed", Subject: "", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 30, Go: "cfg_backup"},
 	{ID: "device_backup_failed", Title: "Device backup failed", Subject: "device", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 120, Go: "backups"},
+	{ID: "device_backup_overdue", Title: "Device backup overdue", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "hours", Thresh: 48, ForMin: 0, Go: "backups"},
+	{ID: "device_list_stale", Title: "Device list not updating", Subject: "", Kind: "updown", Sev: "warning", On: true, DefMode: "minutes", DefAfter: 120, Go: "backups"},
 	{ID: "cpu_high", Title: "CPU busy", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "% CPU", Thresh: 90, ForMin: 15, Go: "host"},
 	{ID: "memory_high", Title: "Memory nearly full", Subject: "", Kind: "value", Sev: "warning", On: true, Unit: "% memory", Thresh: 90, ForMin: 15, Go: "host"},
 	{ID: "log_pattern", Title: "Log pattern matched", Subject: "pattern", Kind: "updown", Sev: "warning", On: true, DefMode: "in_a_row", DefAfter: 1, Go: "logs"},

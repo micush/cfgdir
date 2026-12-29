@@ -258,3 +258,83 @@ func TestWorkers(t *testing.T) {
 		t.Fatal("the default is 8")
 	}
 }
+
+func TestHealthKnowsTheLastGoodBackup(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	s, _ := testService(t, "n1", []string{"n1"})
+	s.env.Now = func() time.Time { return now }
+	out := map[string]string{"sw1.example": cfgA}
+	s.SetCollector(fake(out))
+	st, _ := s.Store()
+	st.SaveCreds(map[string]Cred{"la": {Username: "admin", Password: "pw"}})
+	st.SaveSettings(Settings{Manual: []Device{
+		{Name: "sw1", Platform: "iosxe", Address: "sw1.example", Credential: "la"},
+		{Name: "sw2", Platform: "iosxe", Address: "down.example", Credential: "la"},
+	}})
+	get := func(name string) Health {
+		t.Helper()
+		for _, h := range s.DeviceHealth() {
+			if h.Device == name {
+				return h
+			}
+		}
+		t.Fatalf("no %s", name)
+		return Health{}
+	}
+	first := now
+	s.RunMine(context.Background())
+	now = now.Add(24 * time.Hour)
+	good := now
+	s.RunMine(context.Background()) // the same configuration: no new version, but a good backup
+	out["sw1.example"] = "ERR:"
+	for i := 0; i < 3; i++ {
+		now = now.Add(time.Hour)
+		s.RunMine(context.Background())
+	}
+	if h := get("sw1"); !h.Bad || h.Never || !h.Good.Equal(good) {
+		t.Fatalf("sw1: %+v, want %v", h, good)
+	}
+	if h := get("sw2"); !h.Bad || !h.Never || !h.Good.Equal(first) {
+		t.Fatalf("sw2: %+v, want the first try %v", h, first)
+	}
+	// a result from before v75: the newest version
+	st.SetStatus("sw1", Status{At: now.Unix(), Err: "x"})
+	if h := get("sw1"); h.Never || h.Good.IsZero() || h.Good.After(good) {
+		t.Fatalf("an old result: %+v", h)
+	}
+	out["sw1.example"] = cfgA
+	now = now.Add(time.Hour)
+	s.RunMine(context.Background())
+	if h := get("sw1"); h.Bad || !h.Good.Equal(now) {
+		t.Fatalf("good again: %+v", h)
+	}
+	if x := st.GetStatus("sw1"); x.OKAt != 0 || x.First != 0 {
+		t.Fatalf("%+v", x)
+	}
+}
+
+func TestHealthOnALockedNode(t *testing.T) {
+	s, root := testService(t, "n1", []string{"n1"})
+	s.env.StateDir = t.TempDir()
+	st, _ := s.Store()
+	st.SaveSettings(Settings{IndirURL: "https://indir.example", Manual: []Device{{Name: "sw1", Platform: "iosxe", Address: "sw1.example", Credential: "la"}}})
+	st.SetStatus("sw1", Status{At: 1_700_000_000, OK: true})
+	if ask, msg := s.InventoryHealth(); !ask || msg != "" {
+		t.Fatalf("%v %q", ask, msg)
+	}
+	if err := s.SetPassphrase("", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	// the same folder on a node that has not been given the passphrase
+	dropKept(t, root)
+	n2 := NewService(Env{Root: func() string { return root }, Secret: func() []byte { return []byte("s3cret") }, Self: func() string { return "n2" }, StateDir: t.TempDir(), Alive: func() []string { return []string{"n2"} }})
+	if _, err := n2.Store(); !errors.Is(err, ErrLocked) {
+		t.Fatalf("not locked: %v", err)
+	}
+	if h := n2.DeviceHealth(); len(h) != 1 || h[0].Good.Unix() != 1_700_000_000 {
+		t.Fatalf("a locked node does not know what it should have backed up: %+v", h)
+	}
+	if ask, msg := n2.InventoryHealth(); !ask || !strings.Contains(msg, "locked") {
+		t.Fatalf("%v %q", ask, msg)
+	}
+}

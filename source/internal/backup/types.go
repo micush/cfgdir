@@ -88,6 +88,8 @@ type Status struct {
 	ArcErr string `json:"arc_err,omitempty"` // and why it failed
 	At     int64  `json:"at"`
 	OK     bool   `json:"ok"`
+	OKAt   int64  `json:"ok_at,omitempty"` // when the last one worked, while the last try did not
+	First  int64  `json:"first,omitempty"` // the first try, while none has worked
 	Err    string `json:"err,omitempty"`
 	Node   string `json:"node,omitempty"`
 	Hash   string `json:"hash,omitempty"`  // of what was pulled

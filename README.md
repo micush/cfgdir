@@ -38,7 +38,7 @@ Properties gives a file and a folder the same facts. For a folder, the size is e
 
 ![Properties of a folder](snaps/properties.png)
 
-**Monitoring.** Monitor ▸ Backups lists the devices with how many versions each has and when each was last backed up, and has a button for each device and for all of them. A device whose last backup failed raises the alert **Device backup failed** (Configure ▸ Alerts) after two hours of trying.
+**Monitoring.** Monitor ▸ Backups lists the devices with how many versions each has and when each was last backed up, and has a button for each device and for all of them. A device whose last backup failed raises the alert **Device backup failed** (Configure ▸ Alerts) after two hours of trying. **Device backup overdue** opens when devices have had no good backup for 48 hours, whatever the reason (one alert per node, which names them), and **Device list not updating** when InsightDirector has not given its list for two hours.
 
 ![Monitor, Backups](snaps/monitor-backups.png)
 

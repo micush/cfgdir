@@ -1,5 +1,18 @@
 # Changelog
 
+## [v75] - 2026-12-29 — Backups that do not happen
+
+### Added
+- Alert **Device backup overdue** (on, warning): devices have had no good backup for 48 hours (Configure ▸ Alerts), whatever the reason, also when the task *Back up the devices* is off or gone. One
+  alert per node, which names the devices, the oldest first. With a schedule that comes round less often a device is overdue six hours after the run it missed.
+- Alert **Device list not updating** (on, warning): the list of devices has not come from InsightDirector for two hours. New devices are not backed up meanwhile.
+
+### Fixed
+- On a node that waits for the passphrase the open alerts **Device backup failed** closed as if the backups had worked.
+
+### Verified
+- `gofmt`, `go vet`, `go test -race ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, `node --check`, and both alerts with a running daemon.
+
 ## [v74] - 2026-12-28 — The sign-in box shakes everywhere
 
 ### Fixed

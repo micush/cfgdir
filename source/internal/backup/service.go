@@ -268,7 +268,14 @@ func (s *Service) run(ctx context.Context, st *Store, d Device, archive bool) Re
 	res := Result{Device: d.Name}
 	now := s.env.Now()
 	prev := st.GetStatus(d.Name)
-	stt := Status{At: now.Unix(), Node: s.env.Self(), ArcAt: prev.ArcAt, ArcErr: prev.ArcErr}
+	stt := Status{At: now.Unix(), Node: s.env.Self(), ArcAt: prev.ArcAt, ArcErr: prev.ArcErr, OKAt: prev.OKAt}
+	if prev.OK {
+		stt.OKAt = prev.At
+	} else if stt.OKAt == 0 {
+		if stt.First = prev.First; stt.First == 0 {
+			stt.First = stt.At
+		}
+	}
 	creds, err := st.LoadCreds()
 	set, _ := st.LoadSettings()
 	d.NoRecords = set.InfobloxNoRecords
@@ -284,6 +291,7 @@ func (s *Service) run(ctx context.Context, st *Store, d Device, archive bool) Re
 		if v, changed, err = st.Add(d.Name, plain, now); err == nil {
 			res.OK, res.Changed, res.Version = true, changed, v.ID
 			stt.OK, stt.Hash, stt.Bytes = true, v.Hash, len(plain)
+			stt.OKAt, stt.First = 0, 0
 			if set.Keep > 0 {
 				st.Prune(d.Name, set.Keep) // the oldest go as a new one comes
 			}
@@ -473,17 +481,52 @@ type Health struct {
 	Device string
 	Bad    bool
 	Err    string
+	Good   time.Time // the last backup that worked, or the first try when none has
+	Never  bool      // none has
+}
+
+// known opens the folder for what is never sealed (the settings, the list of devices, how each went), so that a node which waits for the
+// passphrase, and backs nothing up, still knows what it should have done.
+func (s *Service) known() (*Store, []Device) {
+	root := s.env.Root()
+	if root == "" {
+		return nil, nil
+	}
+	st := &Store{Root: root}
+	set, err := st.LoadSettings()
+	if err != nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	inv := s.inv
+	s.mu.Unlock()
+	if inv == nil {
+		inv = st.LoadInventory()
+	}
+	return st, mergeDevices(set, inv)
+}
+
+// InventoryHealth is whether the list of devices comes from indir, for the alert.  ask is false on a node that does not ask for it.
+func (s *Service) InventoryHealth() (ask bool, msg string) {
+	st, _ := s.known()
+	if st == nil {
+		return false, ""
+	}
+	if set, err := st.LoadSettings(); err != nil || set.IndirURL == "" || !s.mine("@inventory") {
+		return false, ""
+	}
+	if _, err := s.Store(); err != nil {
+		return true, err.Error()
+	}
+	return true, s.InventoryError()
 }
 
 // DeviceHealth is the outcome of the last try for each device that this node owns and has tried.  A device never tried is left out, and
 // so is one that is no longer selected.
 func (s *Service) DeviceHealth() []Health {
-	st, err := s.Store()
-	if err != nil {
-		return nil
-	}
+	st, devs := s.known()
 	var out []Health
-	for _, d := range s.Devices() {
+	for _, d := range devs {
 		if !s.mine(d.Name) {
 			continue
 		}
@@ -492,6 +535,21 @@ func (s *Service) DeviceHealth() []Health {
 			if stt.OK && stt.ArcErr != "" {
 				h.Bad, h.Err = true, "the database archive: "+stt.ArcErr
 			}
+			good := stt.At
+			if !stt.OK {
+				if good = stt.OKAt; good == 0 { // a result from before v75 does not say: its newest version is from a backup that worked
+					if vs, _ := st.Versions(d.Name); len(vs) > 0 {
+						good = vs[len(vs)-1].At
+					}
+				}
+				if good == 0 {
+					h.Never = true
+					if good = stt.First; good == 0 {
+						good = stt.At
+					}
+				}
+			}
+			h.Good = time.Unix(good, 0)
 			out = append(out, h)
 		}
 	}
