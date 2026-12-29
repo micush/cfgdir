@@ -8,6 +8,28 @@ It runs on one or more Linux machines (nodes). Each device is pulled by one node
 
 The pictures in this README come from the GUI running against made-up data, so the names and numbers in them are examples.
 
+## Contents
+
+- [Features](#features)
+- [What you get](#what-you-get)
+- [Status](#status)
+- [Ports](#ports)
+- [How it works](#how-it-works)
+- [Install, upgrade, uninstall](#install-upgrade-uninstall)
+- [Connecting an assistant](#connecting-an-assistant)
+- [MCP tools](#mcp-tools)
+- [Security](#security)
+- [MCP usage](#mcp-usage)
+- [Privacy levels](#privacy-levels)
+- [Clustering](#clustering)
+- [Anycast addresses, BGP and OSPF](#anycast-addresses-bgp-and-ospf)
+- [Neighbor discovery (LLDP)](#neighbor-discovery-lldp)
+- [Replication](#replication)
+- [DNS registration](#dns-registration)
+- [Configuration file](#configuration-file)
+- [Build from source](#build-from-source)
+- [License](#license)
+
 ## Features
 
 ### Backups
@@ -119,28 +141,6 @@ Monitor ▸ Files lists every synced folder on every node, how each node stands 
 **Who can read.** Everyone who may sign in to the web GUI sees configurations whole, secrets included, and read-only accounts may read but not change anything. Give GUI access only to people who may see the network's secrets.
 
 **Set up.** Nothing to prepare for the storage: the backups are kept in the folder `configs` of the default synced folder `/` (at `/var/lib/cfgdir/folders/root`), or in a synced folder whose id is `configs` if you made one. Then open Settings ▸ Backups and add the logins and the devices, or point it at indir. `QUICKSTART.md` goes through it.
-
-## Contents
-
-- [Features](#features)
-- [What you get](#what-you-get)
-- [Status](#status)
-- [Ports](#ports)
-- [How it works](#how-it-works)
-- [Install, upgrade, uninstall](#install-upgrade-uninstall)
-- [Connecting an assistant](#connecting-an-assistant)
-- [MCP tools](#mcp-tools)
-- [Security](#security)
-- [MCP usage](#mcp-usage)
-- [Privacy levels](#privacy-levels)
-- [Clustering](#clustering)
-- [Anycast addresses, BGP and OSPF](#anycast-addresses-bgp-and-ospf)
-- [Neighbor discovery (LLDP)](#neighbor-discovery-lldp)
-- [Replication](#replication)
-- [DNS registration](#dns-registration)
-- [Configuration file](#configuration-file)
-- [Build from source](#build-from-source)
-- [License](#license)
 
 ## Status
 
